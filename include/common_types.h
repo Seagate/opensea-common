@@ -1063,6 +1063,8 @@ typedef int32_t intptr_t;
         DEVICE_DISCONNECTED = 38,
         /*!< No transfer size could be found that meets the device and OS requirements, so the operation was not attempted. */
         TRANSFER_SIZE_UNAVAILABLE = 39,
+        /*!< The input string was longer than the destination field could hold, so it could not be stored. */
+        STRING_TRUNCATED = 40,
         /*!< Unknown error. Sentinel value set to the maximum int so it is never confused with a real code. */
         UNKNOWN = RETVAL_SENTINEL);
 
