@@ -1072,7 +1072,12 @@ typedef int32_t intptr_t;
     // codes stay in the low range and can never be confused with it - TJE
     M_STATIC_ASSERT(M_ACCESS_ENUM(eReturnValues, UNKNOWN) > M_ACCESS_ENUM(eReturnValues, TRANSFER_SIZE_UNAVAILABLE),
                     RETURN_VALUES_SENTINEL_MUST_BE_HIGHEST);
-    M_STATIC_ASSERT(M_STATIC_CAST(int, M_ACCESS_ENUM(eReturnValues, UNKNOWN)) == RETVAL_SENTINEL, RETURN_VALUES_UNKNOWN_MUST_BE_RETVAL_SENTINEL);
+#if defined(__cplusplus)
+    M_STATIC_ASSERT(static_cast<int>(M_ACCESS_ENUM(eReturnValues, UNKNOWN)) == RETVAL_SENTINEL,
+                    RETURN_VALUES_UNKNOWN_MUST_BE_RETVAL_SENTINEL);
+#else
+    M_STATIC_ASSERT(M_ACCESS_ENUM(eReturnValues, UNKNOWN) == RETVAL_SENTINEL, RETURN_VALUES_UNKNOWN_MUST_BE_RETVAL_SENTINEL);
+#endif
     // If any code is ever assigned a value too large (e.g. >= 0x80000000), the enum's underlying
     // type would enlarge beyond int, which would allow codes to collide with or exceed the
     // sentinel range. The sentinel itself is INT_MAX, so the type must stay at int or smaller.
