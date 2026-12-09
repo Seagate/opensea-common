@@ -29,6 +29,15 @@
 #include <stdarg.h> //asprintf/vasprintf
 #include <string.h>
 
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+#    include <fcntl.h>
+#    include <sys/stat.h>
+#    if defined(_WIN32)
+#        include <io.h>
+#        include <share.h>
+#    endif
+#endif
+
 #if defined(UEFI_C_SOURCE)
 #    include <Library/PrintLib.h> //to convert CHAR16 string to CHAR8. may also be able to use stdlib in someway, but this seems to work
 #    include <Library/UefiBootServicesTableLib.h> //to get global boot services pointer. This pointer should be checked before use, but any app using stdlib will have this set.
@@ -2959,11 +2968,21 @@ void write_Data_Buffer(FILE* M_NONNULL           outputStream,
     internal_Print_Data_Buffer(dataBuffer, bufferLen, showPrint, true, outputStream);
 }
 
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_NULL_TERM_STRING(1)
+M_NULL_TERM_STRING(2)
+static FILE* M_NULLABLE platform_fopen_private(const char* M_NONNULL filename, const char* M_NONNULL mode);
+#endif
+
 M_PARAM_RW(1)
 M_PARAM_RO(2)
 M_PARAM_RO(3)
-M_NULL_TERM_STRING(1)
 M_NULL_TERM_STRING(2)
+M_NULL_TERM_STRING(3)
 CONSTRAINT_NO_DISCARD
 errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE streamptr,
                         const char* M_RESTRICT M_NONNULL                  filename,
@@ -2985,7 +3004,8 @@ errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE stream
     }
     else if (filename == M_NULLPTR)
     {
-        error = EINVAL;
+        *streamptr = M_NULLPTR;
+        error      = EINVAL;
         invoke_Constraint_Handler("safe_fopen: filename is NULL",
                                   set_Env_Info(&envInfo, file, function, expression, line), error);
         errno = error;
@@ -2993,7 +3013,8 @@ errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE stream
     }
     else if (mode == M_NULLPTR)
     {
-        error = EINVAL;
+        *streamptr = M_NULLPTR;
+        error      = EINVAL;
         invoke_Constraint_Handler("safe_fopen: mode is NULL", set_Env_Info(&envInfo, file, function, expression, line),
                                   error);
         errno = error;
@@ -3001,11 +3022,12 @@ errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE stream
     }
     else
     {
-#if defined(HAVE_MSFT_SECURE_LIB)
-        error = fopen_s(M_CONST_CAST(FILE**, streamptr), filename, mode);
+        errno = 0;
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+        *streamptr = platform_fopen_private(filename, mode);
 #else
-        errno      = 0;
         *streamptr = fopen(filename, mode);
+#endif
         if (*streamptr == M_NULLPTR)
         {
             error = errno;
@@ -3016,21 +3038,418 @@ errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE stream
                 error = EINVAL;
             }
         }
-#endif
     }
     errno = error;
     return error;
 }
 
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+typedef struct sFileOpenMode
+{
+    char access;
+    bool update;
+    bool binary;
+    bool text;
+    bool exclusive;
+    bool defaultPermissions;
+    char streamMode[4];
+} fileOpenMode;
+
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RW(2)
+M_NULL_TERM_STRING(1)
+static bool parse_file_open_mode(const char* M_NONNULL mode, fileOpenMode* M_NONNULL parsed)
+{
+    parsed->defaultPermissions = mode[0] == 'u';
+    if (parsed->defaultPermissions)
+    {
+        ++mode;
+    }
+    parsed->access = mode[0];
+    if ((mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a') || (parsed->defaultPermissions && mode[0] == 'r'))
+    {
+        return false;
+    }
+    for (const char* flag = mode + 1; *flag != '\0'; ++flag)
+    {
+        if (*flag == '+' && !parsed->update)
+        {
+            parsed->update = true;
+        }
+        else if (*flag == 'b' && !parsed->binary && !parsed->text)
+        {
+            parsed->binary = true;
+        }
+#    if defined(_WIN32)
+        else if (*flag == 't' && !parsed->binary && !parsed->text)
+        {
+            parsed->text = true;
+        }
+#    endif
+        else if (*flag == 'x' && mode[0] == 'w' && flag[1] == '\0')
+        {
+            parsed->exclusive = true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    parsed->streamMode[0] = parsed->access;
+    size_t modeLength     = 1;
+    if (parsed->update)
+    {
+        parsed->streamMode[modeLength++] = '+';
+    }
+    if (parsed->binary || parsed->text)
+    {
+        parsed->streamMode[modeLength] = parsed->binary ? 'b' : 't';
+    }
+    return true;
+}
+
+#    if defined(_WIN32)
+M_NODISCARD
+static int windows_file_open_error(DWORD error)
+{
+    switch (error)
+    {
+    case ERROR_FILE_EXISTS:
+    case ERROR_ALREADY_EXISTS:
+        errno = EEXIST;
+        break;
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_INVALID_NAME:
+        errno = ENOENT;
+        break;
+    case ERROR_ACCESS_DENIED:
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_WRITE_PROTECT:
+        errno = EACCES;
+        break;
+    case ERROR_NOT_ENOUGH_MEMORY:
+    case ERROR_OUTOFMEMORY:
+        errno = ENOMEM;
+        break;
+    case ERROR_TOO_MANY_OPEN_FILES:
+        errno = EMFILE;
+        break;
+    case ERROR_DISK_FULL:
+        errno = ENOSPC;
+        break;
+    case ERROR_NOT_SUPPORTED:
+    case ERROR_CALL_NOT_IMPLEMENTED:
+        errno = ENOSYS;
+        break;
+    default:
+        errno = EIO;
+        break;
+    }
+    SetLastError(error);
+    return -1;
+}
+
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_NULL_TERM_STRING(1)
+static int platform_open_private(const char* M_NONNULL filename, const fileOpenMode* M_NONNULL mode)
+{
+    int     flags       = mode->update ? _O_RDWR : (mode->access == 'r' ? _O_RDONLY : _O_WRONLY);
+    int     translation = 0;
+    errno_t error       = _get_fmode(&translation);
+    if (error != 0)
+    {
+        errno = error;
+        return -1;
+    }
+    flags |= mode->binary ? _O_BINARY : (mode->text ? _O_TEXT : translation);
+    if (mode->access == 'w')
+    {
+        flags |= _O_CREAT | _O_TRUNC;
+    }
+    else if (mode->access == 'a')
+    {
+        flags |= _O_CREAT | _O_APPEND;
+    }
+    if (mode->exclusive)
+    {
+        flags |= _O_EXCL;
+    }
+    if (!mode->defaultPermissions && (flags & _O_CREAT) != 0)
+    {
+        HANDLE token = M_NULLPTR;
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+        {
+            DWORD tokenError = GetLastError();
+            if (tokenError != ERROR_NO_TOKEN)
+            {
+                return windows_file_open_error(tokenError);
+            }
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            {
+                return windows_file_open_error(GetLastError());
+            }
+        }
+        union
+        {
+            TOKEN_USER user;
+            BYTE       bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+        } tokenInfo = {0};
+        union
+        {
+            ACL  acl;
+            BYTE bytes[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE];
+        } aclInfo                    = {0};
+        SECURITY_DESCRIPTOR security = {0};
+        DWORD               length   = 0;
+        BOOL                initialized =
+            GetTokenInformation(token, TokenUser, &tokenInfo, M_STATIC_CAST(DWORD, sizeof(tokenInfo)), &length) &&
+            InitializeSecurityDescriptor(&security, SECURITY_DESCRIPTOR_REVISION) &&
+            InitializeAcl(&aclInfo.acl, M_STATIC_CAST(DWORD, sizeof(aclInfo)), ACL_REVISION) &&
+            AddAccessAllowedAce(&aclInfo.acl, ACL_REVISION, FILE_ALL_ACCESS, tokenInfo.user.User.Sid) &&
+            SetSecurityDescriptorOwner(&security, tokenInfo.user.User.Sid, FALSE) &&
+            SetSecurityDescriptorDacl(&security, TRUE, &aclInfo.acl, FALSE) &&
+            SetSecurityDescriptorControl(&security, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
+        DWORD securityError = initialized ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(token);
+        if (!initialized)
+        {
+            return windows_file_open_error(securityError);
+        }
+
+        // Protect new files at creation; never replace an existing file's DACL.
+        SECURITY_ATTRIBUTES attributes = {sizeof(SECURITY_ATTRIBUTES), &security, TRUE};
+        DWORD               access     = mode->update ? GENERIC_READ | GENERIC_WRITE : GENERIC_WRITE;
+        HANDLE handle = CreateFileA(filename, access, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, M_NULLPTR);
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            int descriptor =
+                _open_osfhandle(M_REINTERPRET_CAST(intptr_t, handle), flags & (_O_APPEND | _O_BINARY | _O_TEXT));
+            if (descriptor < 0)
+            {
+                int openError = errno;
+                CloseHandle(handle);
+                errno = openError;
+            }
+            return descriptor;
+        }
+        DWORD openError = GetLastError();
+        if ((openError != ERROR_FILE_EXISTS && openError != ERROR_ALREADY_EXISTS) || mode->exclusive)
+        {
+            return windows_file_open_error(openError);
+        }
+        // If the existing file disappears, fail rather than recreate it with default permissions.
+        flags &= ~_O_CREAT;
+    }
+    int descriptor = -1;
+    int sharing    = (flags & (_O_WRONLY | _O_RDWR)) != 0 ? _SH_DENYRW : _SH_DENYWR;
+#        if defined(HAVE_MSFT_SECURE_LIB)
+    error = _sopen_s(&descriptor, filename, flags, sharing, _S_IREAD | _S_IWRITE);
+    if (error != 0)
+    {
+        errno = error;
+    }
+#        else
+    descriptor = _sopen(filename, flags, sharing, _S_IREAD | _S_IWRITE);
+#        endif
+    return descriptor;
+}
+
+#        if defined(HAVE_MSFT_SECURE_LIB)
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_NULL_TERM_STRING(1)
+static const char* M_NULLABLE windows_native_file_mode(const char* M_NONNULL mode, const fileOpenMode* M_NONNULL parsed)
+{
+    if (!parsed->defaultPermissions)
+    {
+        return mode;
+    }
+    if (parsed->access == 'w' || parsed->access == 'a')
+    {
+        return mode + 1;
+    }
+    return M_NULLPTR;
+}
+#        endif
+
+#        define FILE_OPEN_NULL_DEVICE "\\\\.\\NUL"
+#        define FILE_OPEN_FILENO      _fileno
+#        define FILE_OPEN_DUP2        _dup2
+#        define FILE_OPEN_CLOSE       _close
+#        define FILE_OPEN_FDOPEN      _fdopen
+#    else
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_NULL_TERM_STRING(1)
+static int platform_open_private(const char* M_NONNULL filename, const fileOpenMode* M_NONNULL mode)
+{
+    int flags = mode->update ? O_RDWR : (mode->access == 'r' ? O_RDONLY : O_WRONLY);
+    if (mode->access == 'w')
+    {
+        flags |= O_CREAT | O_TRUNC;
+    }
+    else if (mode->access == 'a')
+    {
+        flags |= O_CREAT | O_APPEND;
+    }
+    if (mode->exclusive)
+    {
+        flags |= O_EXCL;
+    }
+    mode_t permissions = M_STATIC_CAST(mode_t, mode->defaultPermissions ? 0666 : 0600);
+    return open(filename, flags, permissions);
+}
+#        define FILE_OPEN_NULL_DEVICE "/dev/null"
+#        define FILE_OPEN_FILENO      fileno
+#        define FILE_OPEN_DUP2        dup2
+#        define FILE_OPEN_CLOSE       close
+#        define FILE_OPEN_FDOPEN      fdopen
+#    endif
+
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1, 2)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_NULL_TERM_STRING(1)
+M_NULL_TERM_STRING(2)
+static FILE* M_NULLABLE platform_fopen_private(const char* M_NONNULL filename, const char* M_NONNULL mode)
+{
+    fileOpenMode parsed = {0};
+    if (!parse_file_open_mode(mode, &parsed))
+    {
+#    if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB)
+        const char* nativeMode = windows_native_file_mode(mode, &parsed);
+        if (nativeMode != M_NULLPTR)
+        {
+            FILE*   opened = M_NULLPTR;
+            errno_t error  = fopen_s(&opened, filename, nativeMode);
+            errno          = error;
+            return error == 0 ? opened : M_NULLPTR;
+        }
+#    else
+        if (!parsed.defaultPermissions)
+        {
+            return fopen(filename, mode);
+        }
+#    endif
+        errno = EINVAL;
+        return M_NULLPTR;
+    }
+    int descriptor = platform_open_private(filename, &parsed);
+    if (descriptor < 0)
+    {
+        return M_NULLPTR;
+    }
+    FILE* opened = FILE_OPEN_FDOPEN(descriptor, parsed.streamMode);
+    if (opened == M_NULLPTR)
+    {
+        int error = errno;
+        FILE_OPEN_CLOSE(descriptor);
+        errno = error;
+    }
+    return opened;
+}
+
+M_NODISCARD
+M_NONNULL_PARAM_LIST(2, 3)
+M_PARAM_RO(1)
+M_PARAM_RO(2)
+M_PARAM_RW(3)
+M_NULL_TERM_STRING(1)
+M_NULL_TERM_STRING(2)
+static FILE* M_NULLABLE platform_freopen_private(const char* M_NULLABLE filename,
+                                                 const char* M_NONNULL  mode,
+                                                 FILE* M_NONNULL        stream)
+{
+#    if defined(_WIN32)
+    if (filename == M_NULLPTR)
+    {
+        fclose(stream);
+        errno = ENOSYS;
+        return M_NULLPTR;
+    }
+#    endif
+    fileOpenMode parsed = {0};
+    if (!parse_file_open_mode(mode, &parsed))
+    {
+#    if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB)
+        const char* nativeMode = windows_native_file_mode(mode, &parsed);
+        if (nativeMode != M_NULLPTR)
+        {
+            FILE*   reopened = M_NULLPTR;
+            errno_t error    = freopen_s(&reopened, filename, nativeMode, stream);
+            errno            = error;
+            return error == 0 ? reopened : M_NULLPTR;
+        }
+#    endif
+        fclose(stream);
+        errno = EINVAL;
+        return M_NULLPTR;
+    }
+    if (filename == M_NULLPTR)
+    {
+        return freopen(M_NULLPTR, parsed.defaultPermissions ? mode + 1 : mode, stream);
+    }
+
+    // Reset stdio state and close the old file before opening its replacement.
+    // dup2 then replaces its descriptor without allocating another FILE object.
+    FILE* reopened = freopen(FILE_OPEN_NULL_DEVICE, parsed.streamMode, stream);
+    if (reopened == M_NULLPTR)
+    {
+        return M_NULLPTR;
+    }
+    // Clang's nullability conversion check does not narrow filename after the NULL branch.
+    int descriptor = platform_open_private(M_STATIC_CAST(const char* M_NONNULL, filename), &parsed);
+    if (descriptor < 0)
+    {
+        int error = errno;
+        fclose(reopened);
+        errno = error;
+        return M_NULLPTR;
+    }
+    if (FILE_OPEN_DUP2(descriptor, FILE_OPEN_FILENO(reopened)) < 0)
+    {
+        int error = errno;
+        FILE_OPEN_CLOSE(descriptor);
+        fclose(reopened);
+        errno = error;
+        return M_NULLPTR;
+    }
+    if (FILE_OPEN_CLOSE(descriptor) != 0)
+    {
+        int error = errno;
+        fclose(reopened);
+        errno = error;
+        return M_NULLPTR;
+    }
+    return reopened;
+}
+#    undef FILE_OPEN_NULL_DEVICE
+#    undef FILE_OPEN_FILENO
+#    undef FILE_OPEN_DUP2
+#    undef FILE_OPEN_CLOSE
+#    undef FILE_OPEN_FDOPEN
+#endif
+
 M_PARAM_RW(1)
 M_PARAM_RO(2)
 M_PARAM_RO(3)
 M_PARAM_RW(4)
-M_NULL_TERM_STRING(1)
 M_NULL_TERM_STRING(2)
+M_NULL_TERM_STRING(3)
 CONSTRAINT_NO_DISCARD
 errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE newstreamptr,
-                          const char* M_RESTRICT M_NONNULL                  filename,
+                          const char* M_RESTRICT M_NULLABLE                 filename,
                           const char* M_RESTRICT M_NONNULL                  mode,
                           FILE* M_RESTRICT M_NONNULL                        stream,
                           const char* M_NULLABLE                            file,
@@ -3050,6 +3469,7 @@ errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE news
     }
     else if (stream == M_NULLPTR)
     {
+        *newstreamptr = M_NULLPTR;
         error = EINVAL;
         invoke_Constraint_Handler("safe_freopen: stream is NULL",
                                   set_Env_Info(&envInfo, file, function, expression, line), error);
@@ -3058,6 +3478,7 @@ errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE news
     }
     else if (mode == M_NULLPTR)
     {
+        *newstreamptr = M_NULLPTR;
         error = EINVAL;
         invoke_Constraint_Handler("safe_freopen: mode is NULL",
                                   set_Env_Info(&envInfo, file, function, expression, line), error);
@@ -3066,11 +3487,12 @@ errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE news
     }
     else
     {
-#if defined(HAVE_MSFT_SECURE_LIB)
-        error = freopen_s(M_CONST_CAST(FILE**, newstreamptr), filename, mode, stream);
-#else
         errno         = 0;
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+        *newstreamptr = platform_freopen_private(filename, mode, stream);
+#else
         *newstreamptr = freopen(filename, mode, stream);
+#endif
         if (*newstreamptr == M_NULLPTR)
         {
             error = errno;
@@ -3081,7 +3503,6 @@ errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE news
                 error = EINVAL;
             }
         }
-#endif
     }
     errno = error;
     return error;

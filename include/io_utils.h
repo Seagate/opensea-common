@@ -843,10 +843,17 @@ extern "C"
     //!
     //! This function opens a file with the specified mode, similar to fopen_s in C11 annex K.
     //!
-    //! \param[out] streamptr Pointer to the FILE pointer that will be set to the opened file.
+    //! \param[out] streamptr Receives the opened stream, or NULL on error.
     //! \param[in] filename The name of the file to open.
     //! \param[in] mode The mode in which to open the file.
     //! \return Zero on success, or an error code on failure.
+    //! \note Standard C modes create private files on POSIX and Windows. A leading 'u',
+    //!       permitted with 'w' or 'a', instead uses normal creation permissions
+    //!       (umask on POSIX, inherited DACL on Windows). Existing permissions are unchanged.
+    //!       Windows also supports 't' and denies sharing while writing; POSIX does not
+    //!       impose mandatory sharing locks. Native mode extensions retain native semantics.
+    //!       Microsoft extensions may be combined with 'u'; only that prefix is removed.
+    //!       Other systems use ordinary fopen and cannot guarantee these access restrictions.
     //!
     //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
     //!
@@ -863,25 +870,32 @@ extern "C"
                                "safe_fopen(streamptr, filename, mode)");
     }
 #else
-//! \def safe_fopen(streamptr, filename, mode)
-//! \brief Opens a file with the specified mode using a macro.
-//!
-//! This macro opens a file with the specified mode, similar to fopen_s in C11 annex K. This macro passes __FILE__,
-//! __func__, __LINE__ to the internal implementation to provide more debug information at compile time to the
-//! constraint handler.
-//!
-//! \param[out] streamptr Pointer to the FILE pointer that will be set to the opened file.
-//! \param[in] filename The name of the file to open.
-//! \param[in] mode The mode in which to open the file.
-//! \return Zero on success, or an error code on failure.
-//!
-//! \note The following errors are detected at runtime and call the currently installed constraint handler function:
-//!
-//! - \a streamptr is a null pointer
-//!
-//! - \a filename is a null pointer
-//!
-//! - \a mode is a null pointer
+    //! \def safe_fopen(streamptr, filename, mode)
+    //! \brief Opens a file with the specified mode using a macro.
+    //!
+    //! This macro opens a file with the specified mode, similar to fopen_s in C11 annex K. This macro passes __FILE__,
+    //! __func__, __LINE__ to the internal implementation to provide more debug information at compile time to the
+    //! constraint handler.
+    //!
+    //! \param[out] streamptr Receives the opened stream, or NULL on error.
+    //! \param[in] filename The name of the file to open.
+    //! \param[in] mode The mode in which to open the file.
+    //! \return Zero on success, or an error code on failure.
+    //! \note Standard C modes create private files on POSIX and Windows. A leading 'u',
+    //!       permitted with 'w' or 'a', instead uses normal creation permissions
+    //!       (umask on POSIX, inherited DACL on Windows). Existing permissions are unchanged.
+    //!       Windows also supports 't' and denies sharing while writing; POSIX does not
+    //!       impose mandatory sharing locks. Native mode extensions retain native semantics.
+    //!       Microsoft extensions may be combined with 'u'; only that prefix is removed.
+    //!       Other systems use ordinary fopen and cannot guarantee these access restrictions.
+    //!
+    //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
+    //!
+    //! - \a streamptr is a null pointer
+    //!
+    //! - \a filename is a null pointer
+    //!
+    //! - \a mode is a null pointer
 #    define safe_fopen(streamptr, filename, mode)                                                                      \
         safe_fopen_impl(streamptr, filename, mode, __FILE__, __func__, __LINE__,                                       \
                         "safe_fopen(" #streamptr ", " #filename ", " #mode ")")
@@ -894,23 +908,27 @@ extern "C"
     //!
     //! This function reopens a file with the specified mode, similar to freopen_s in C11 annex K.
     //!
-    //! \param[out] newstreamptr Pointer to the FILE pointer that will be set to the reopened file.
-    //! \param[in] filename The name of the file to reopen.
+    //! \param[out] newstreamptr Receives the reopened stream, or NULL on error.
+    //! \param[in] filename The name of the file to reopen, or NULL to request a mode change.
     //! \param[in] mode The mode in which to reopen the file.
     //! \param[in] stream The existing FILE pointer to be reopened.
     //! \return Zero on success, or an error code on failure.
+    //! \note Constraint violations leave the original stream open. Other failures close it.
+    //!       NULL-filename mode changes are implementation-defined.
+    //!       Creation permissions and Windows sharing follow safe_fopen.
+    //!       POSIX supports standard C modes; Microsoft CRT extensions retain native semantics.
+    //!       Windows NULL-filename requests return ENOSYS. Other systems use ordinary
+    //!       freopen, including for NULL filenames, with the native implementation's limitations.
     //!
     //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
     //!
     //! - \a newstreamptr is a null pointer
     //!
-    //! - \a filename is a null pointer
-    //!
     //! - \a mode is a null pointer
     //!
     //! - \a stream is a null pointer
     CONSTRAINT_NO_DISCARD M_INLINE errno_t safe_freopen(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE newstreamptr,
-                                                        const char* M_RESTRICT                            filename,
+                                                        const char* M_RESTRICT M_NULLABLE                 filename,
                                                         const char* M_RESTRICT                            mode,
                                                         FILE* M_RESTRICT M_NONNULL                        stream)
     {
@@ -918,28 +936,33 @@ extern "C"
                                  "safe_freopen(streamptr, filename, mode, stream)");
     }
 #else
-//! \def safe_freopen(newstreamptr, filename, mode, stream)
-//! \brief Reopens a file with the specified mode using a macro.
-//!
-//! This macro reopens a file with the specified mode, similar to freopen_s in C11 annex K. This macro passes __FILE__,
-//! __func__, __LINE__ to the internal implementation to provide more debug information at compile time to the
-//! constraint handler.
-//!
-//! \param[out] newstreamptr Pointer to the FILE pointer that will be set to the reopened file.
-//! \param[in] filename The name of the file to reopen.
-//! \param[in] mode The mode in which to reopen the file.
-//! \param[in] stream The existing FILE pointer to be reopened.
-//! \return Zero on success, or an error code on failure.
-//!
-//! \note The following errors are detected at runtime and call the currently installed constraint handler function:
-//!
-//! - \a newstreamptr is a null pointer
-//!
-//! - \a filename is a null pointer
-//!
-//! - \a mode is a null pointer
-//!
-//! - \a stream is a null pointer
+    //! \def safe_freopen(newstreamptr, filename, mode, stream)
+    //! \brief Reopens a file with the specified mode using a macro.
+    //!
+    //! This macro reopens a file with the specified mode, similar to freopen_s in C11 annex K. This macro passes
+    //! __FILE__,
+    //! __func__, __LINE__ to the internal implementation to provide more debug information at compile time to the
+    //! constraint handler.
+    //!
+    //! \param[out] newstreamptr Receives the reopened stream, or NULL on error.
+    //! \param[in] filename The name of the file to reopen, or NULL to request a mode change.
+    //! \param[in] mode The mode in which to reopen the file.
+    //! \param[in] stream The existing FILE pointer to be reopened.
+    //! \return Zero on success, or an error code on failure.
+    //! \note Constraint violations leave the original stream open. Other failures close it.
+    //!       NULL-filename mode changes are implementation-defined.
+    //!       Creation permissions and Windows sharing follow safe_fopen.
+    //!       POSIX supports standard C modes; Microsoft CRT extensions retain native semantics.
+    //!       Windows NULL-filename requests return ENOSYS. Other systems use ordinary
+    //!       freopen, including for NULL filenames, with the native implementation's limitations.
+    //!
+    //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
+    //!
+    //! - \a newstreamptr is a null pointer
+    //!
+    //! - \a mode is a null pointer
+    //!
+    //! - \a stream is a null pointer
 #    define safe_freopen(newstreamptr, filename, mode, stream)                                                         \
         safe_freopen_impl(newstreamptr, filename, mode, stream, __FILE__, __func__, __LINE__,                          \
                           "safe_freopen(" #newstreamptr ", " #filename ", " #mode ", " #stream ")")

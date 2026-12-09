@@ -116,8 +116,8 @@ extern "C"
     M_PARAM_RW(1)
     M_PARAM_RO(2)
     M_PARAM_RO(3)
-    M_NULL_TERM_STRING(1)
     M_NULL_TERM_STRING(2)
+    M_NULL_TERM_STRING(3)
     CONSTRAINT_NO_DISCARD errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE streamptr,
                                                   const char* M_RESTRICT M_NONNULL                  filename,
                                                   const char* M_RESTRICT M_NONNULL                  mode,
@@ -144,8 +144,8 @@ extern "C"
     //!
     //! This function reopens a file with bounds checking, similar to the C11 Annex K `freopen_s` function.
     //!
-    //! \param[out] newstreamptr Pointer to the FILE pointer that will be set to the reopened file.
-    //! \param[in] filename The name of the file to reopen.
+    //! \param[out] newstreamptr Receives the reopened stream, or NULL on error.
+    //! \param[in] filename The name of the file to reopen, or NULL to request a mode change.
     //! \param[in] mode The mode in which to reopen the file.
     //! \param[in] stream The original file stream to be reopened.
     //! \param[in] file The source file name where this function is called.
@@ -164,10 +164,10 @@ extern "C"
     M_PARAM_RO(2)
     M_PARAM_RO(3)
     M_PARAM_RW(4)
-    M_NULL_TERM_STRING(1)
     M_NULL_TERM_STRING(2)
+    M_NULL_TERM_STRING(3)
     CONSTRAINT_NO_DISCARD errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE newstreamptr,
-                                                    const char* M_RESTRICT M_NONNULL                  filename,
+                                                    const char* M_RESTRICT M_NULLABLE                 filename,
                                                     const char* M_RESTRICT M_NONNULL                  mode,
                                                     FILE* M_RESTRICT M_NONNULL                        stream,
                                                     const char* M_NULLABLE                            file,
@@ -176,7 +176,6 @@ extern "C"
                                                     const char* M_NULLABLE                            expression)
         // clang-format off
         M_DIAG_ERROR(M_NULL_OUTSTREAM_CHECK(newstreamptr), "newstreamptr is NULL")
-        M_DIAG_ERROR(M_NULL_IO_CONST_CHAR_CHECK(filename), "filename is NULL")
         M_DIAG_ERROR(M_NULL_IO_CONST_CHAR_CHECK(mode), "mode is NULL")
         M_DIAG_ERROR(M_NULL_STREAM_CHECK(stream), "stream is NULL")
         // clang-format on
