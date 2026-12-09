@@ -909,8 +909,11 @@ M_NORETURN M_INLINE void unreachable_func(void)
 #    define M_NULL_UNSPECIFIED /* NULL_UNSPECIFIED */
 #endif
 #if !defined(M_NONNULL_ARRAY)
+// Microsoft documents CVR qualifiers and static in array declarators as supported starting with MSVC 19.52:
+// https://learn.microsoft.com/en-us/cpp/overview/visual-cpp-language-conformance?view=msvc-180
+// However, MSVC 19.52.37032 rejects [static N] array parameters, including with /std:clatest.
+// Keep this disabled for MSVC until a compiler version passes a compile test for this syntax.
 #    if !defined(REAL_MSVC) && defined(USING_C99)
-// MSVC does not support the syntax [static N] for array parameters for unknown reasons.
 #        define M_NONNULL_ARRAY static
 #    else
 #        define M_NONNULL_ARRAY /* NONNULL ARRAY */
