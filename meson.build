@@ -832,7 +832,9 @@ opensea_common_dep = declare_dependency(
 if not get_option('tests').disabled()
     # Check for LIB_FUZZING_ENGINE environment variable (cross-platform compatible)
     if target_machine.system() == 'windows'
-        is_fuzzing_build = run_command('cmd', '/c', 'echo %LIB_FUZZING_ENGINE%', check: false).stdout().strip() != ''
+        fuzzing_engine = run_command('cmd', '/c', 'echo %LIB_FUZZING_ENGINE%', check: true).stdout().strip()
+        # cmd echoes the literal variable reference when it is unset.
+        is_fuzzing_build = fuzzing_engine != '' and fuzzing_engine != '%LIB_FUZZING_ENGINE%'
     else
         is_fuzzing_build = run_command('sh', '-c', 'echo $LIB_FUZZING_ENGINE', check: false).stdout().strip() != ''
     endif
