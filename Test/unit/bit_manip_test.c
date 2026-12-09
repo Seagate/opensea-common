@@ -1,5 +1,6 @@
 #include "bit_manip.h"
 #include "common_types.h"
+#include "math_utils.h"
 #include "testConstants.h"
 #include "test_framework.h"
 #include <math.h>
@@ -3115,8 +3116,37 @@ static void test_rotate_right_ull(void)
                    "Shift the value right by 64 bits");
 }
 
+static void test_bit_dispatch_macros(void)
+{
+    unsigned char      uc  = 8U;
+    unsigned short     us  = 8U;
+    unsigned int       ui  = 8U;
+    unsigned long      ul  = 8UL;
+    unsigned long long ull = 8ULL;
+
+    TEST_ASSERT_EQ(count_leading_zeros(uc), UCHAR_WIDTH - 4U, "Leading zeros in a macro expression");
+    TEST_ASSERT_EQ(count_leading_ones(us), 0U, "Leading ones in a macro expression");
+    TEST_ASSERT_EQ(count_trailing_zeros(ui), 3U, "Trailing zeros in a macro expression");
+    TEST_ASSERT_EQ(count_trailing_ones(ul), 0U, "Trailing ones in a macro expression");
+    TEST_ASSERT_EQ(first_leading_one(ull), ULLONG_WIDTH - 3U, "First leading one in a macro expression");
+    TEST_ASSERT_EQ(first_leading_zero(uc), 1U, "First leading zero in a macro expression");
+    TEST_ASSERT_EQ(count_ones(us), 1U, "Population count in a macro expression");
+    TEST_ASSERT_EQ(count_zeros(ui), UINT_WIDTH - 1U, "Zero count in a macro expression");
+    TEST_ASSERT(has_single_bit(ul), "Single-bit predicate in a macro expression");
+    TEST_ASSERT_EQ(get_req_bit_width(ull), 4U, "Bit width in a macro expression");
+    TEST_ASSERT_EQ(bit_floor(uc), 8U, "Bit floor in a macro expression");
+    TEST_ASSERT_EQ(bit_ceil(us), 8U, "Bit ceiling in a macro expression");
+    TEST_ASSERT_EQ(rotate_left(ui, 1U), 16U, "Left rotation in a macro expression");
+    TEST_ASSERT_EQ(rotate_right(ul, 1U), 4U, "Right rotation in a macro expression");
+    TEST_ASSERT_EQ(count_trailing_zeros(0ULL), ULLONG_WIDTH, "Trailing zeros of zero");
+    TEST_ASSERT_EQ(count_trailing_zeros(1ULL << (ULLONG_WIDTH - 1U)), ULLONG_WIDTH - 1U,
+                   "Trailing zeros of the highest bit");
+    TEST_ASSERT_EQ(log2_power2(ull), 3ULL, "Power-of-two logarithm uses expression-safe dispatch");
+}
+
 void run_bit_manip_tests(void)
 {
+    test_bit_dispatch_macros();
     test_get_DWord0();
     test_get_DWord1();
     test_M_DoubleWordInt0();

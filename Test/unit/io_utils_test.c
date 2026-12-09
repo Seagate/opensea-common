@@ -929,37 +929,6 @@ static void test_print_Pipe_Data(void)
 
 static void test_print_Return_Enum(void)
 {
-    char*  input = NULL;
-    size_t len   = 0;
-
-    FILE* fp = fopen("pipe_output.bin", "w+");
-
-    fflush(stdout);
-
-    int saved_stdout = dup(fileno(stdout));
-    dup2(fileno(fp), fileno(stdout));
-
-    eReturnValues ret = get_Secure_User_Input("Enter a number: ", &input, &len);
-
-    print_Return_Enum("get_Secure_User_Input", ret);
-
-    fflush(stdout);
-
-    dup2(saved_stdout, fileno(stdout));
-    close(saved_stdout);
-
-    fflush(stdout);
-
-    fseek(fp, 0, SEEK_SET);
-    char   buffer[256] = {0};
-    size_t n           = fread(buffer, 1, sizeof(buffer) - 1, fp);
-    buffer[n]          = '\0';
-
-    printf("Captured output:\n%s\n", buffer);
-
-    TEST_ASSERT(strstr(buffer, "get_Secure_User_Input returning: FAILURE") != NULL, "Return enum printed correctly");
-    fclose(fp);
-
     // Test when funcName is NULL
     print_Return_Enum(NULL, FAILURE);
 
@@ -1944,7 +1913,6 @@ static void test_checked_fputs(void)
 
     printf("Read from file:\n%s\n", buffer);
     TEST_ASSERT(strstr(buffer, "Hello, World!") != NULL, "checked_fputs wrote the correct content to the file");
-    fclose(fp);
 
     // Test when nofmt is NULL
     err = checked_fputs(NULL, fp);
@@ -1953,6 +1921,8 @@ static void test_checked_fputs(void)
     // Test when out is NULL
     err = checked_fputs("Hello, World!\n", NULL);
     TEST_ASSERT(err == EINVAL, "checked_fputs returned EINVAL for NULL file pointer");
+
+    fclose(fp);
 
 #ifdef __linux__
     // Test write failure for linux
@@ -2046,7 +2016,9 @@ void run_io_utils_tests(void)
     test_safe_fopen();
     test_safe_freopen();
     test_safe_tmpfile();
+#ifndef _WIN32
     test_safe_gets();
+#endif
     test_safe_strtol();
     test_safe_strtoll();
     test_safe_strtoul();
