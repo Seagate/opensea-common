@@ -189,7 +189,11 @@ static M_INLINE int struct_tm_to_struct_timespec(struct timespec* ts, int base)
         return UINT64_C(0);
     }
     M_INITIALIZE_STRUCTURE(&nowstruct, sizeof(struct tm));
-    uint64_t currentyear = (M_STATIC_CAST(uint64_t, get_UTCtime(&currentTime, &nowstruct)->tm_year) + UINT64_C(1900));
+    if (get_UTCtime(&currentTime, &nowstruct) == M_NULLPTR)
+    {
+        return 0;
+    }
+    uint64_t currentyear = (M_STATIC_CAST(uint64_t, nowstruct.tm_year) + UINT64_C(1900));
     if (currentyear >= UINT64_C(1970))
     {
         // need to account for leap years before calculating below. This
