@@ -605,16 +605,25 @@ struct tm* M_NULLABLE impl_safe_gmtime(const time_t* M_RESTRICT M_NONNULL timer,
         {
             return M_NULLPTR;
         }
+        return buf;
 #else
         // There may be better options beyond what is done below, but it may be
         // a per-system implementation or something like that
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        M_IGNORE_SAFE_ERRNO_CALL(safe_memcpy(buf, sizeof(struct tm), gmtime(timer), sizeof(struct tm)), "src and dest are the same type and same size");
+        // Disable constraint handling in case where gmtime returns NULL so we can handle the error, 
+        // then reenable it again.
+        struct tm* result = buf;
+        eConstraintHandler currentHandler = set_Constraint_Handler(ERR_IGNORE);
+        if (0 != safe_memcpy(buf, sizeof(struct tm), gmtime(timer), sizeof(struct tm)))
+        {
+            result = M_NULLPTR;
+        }
+        set_Constraint_Handler(currentHandler);
+        return result;
 #endif
     }
-    return buf;
 }
 
 M_PARAM_RO(1)
@@ -656,16 +665,23 @@ struct tm* M_NULLABLE impl_safe_localtime(const time_t* M_RESTRICT M_NONNULL tim
         {
             return M_NULLPTR;
         }
+        return buf;
 #else
         // There may be better options beyond what is done below, but it may be
         // a per-system implementation or something like that
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        M_IGNORE_SAFE_ERRNO_CALL(safe_memcpy(buf, sizeof(struct tm), localtime(timer), sizeof(struct tm)), "src and dest are the same type and same size");
+        struct tm* result = buf;
+        eConstraintHandler currentHandler = set_Constraint_Handler(ERR_IGNORE);
+        if (0 != safe_memcpy(buf, sizeof(struct tm), localtime(timer), sizeof(struct tm)))
+        {
+            result = M_NULLPTR;
+        }
+        set_Constraint_Handler(currentHandler);
+        return result;
 #endif
     }
-    return buf;
 }
 
 // MINGW in msys2 is warning it does not know %e, so
