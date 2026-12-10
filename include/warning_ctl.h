@@ -65,6 +65,19 @@ extern "C"
 #    define RESTORE_WARNING_CONVERSION_DATA_LOSS
 #endif // Disable conversion data loss warnings across compilers
 
+//! \def MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS
+//! \brief Suppresses MSVC's conversion warnings in size-dispatched expressions.
+//! GCC and Clang diagnostic pragmas cannot be used in these expression contexts.
+//! \def MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS
+//! \brief Restores MSVC's conversion warnings after a size-dispatched expression.
+#if defined(REAL_MSVC)
+#    define MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS DISABLE_WARNING_CONVERSION_DATA_LOSS
+#    define MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS RESTORE_WARNING_CONVERSION_DATA_LOSS
+#else
+#    define MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS
+#    define MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS
+#endif
+
 //! \def DISABLE_WARNING_SIGN_CONVERSION
 //! \brief Disables warning about sign conversion
 

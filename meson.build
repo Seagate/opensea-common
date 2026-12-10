@@ -425,9 +425,10 @@ elif c.get_id().contains('msvc')
     # MSVC defaults to old MSVC C compatibility which is mostly C89 with some newer C99/C11-ish support
     # Since we support older meson versions, we deal with this causing a warning over using the default_options to
     # set the C standard for the project.
-    if c.has_argument('/std:clatest')
-        genericargs += '/std:clatest'
-        warning_flags += '/std:clatest'
+    # Avoid /std:clatest because its draft feature set is unstable across MSVC releases.
+    if c.has_argument('/std:c23')
+        genericargs += '/std:c23'
+        warning_flags += '/std:c23'
     elif c.has_argument('/std:c17')
         genericargs += '/std:c17'
         warning_flags += '/std:c17'
@@ -831,7 +832,9 @@ opensea_common_dep = declare_dependency(
 if not get_option('tests').disabled()
     # Check for LIB_FUZZING_ENGINE environment variable (cross-platform compatible)
     if target_machine.system() == 'windows'
-        is_fuzzing_build = run_command('cmd', '/c', 'echo %LIB_FUZZING_ENGINE%', check: false).stdout().strip() != ''
+        fuzzing_engine = run_command('cmd', '/c', 'echo %LIB_FUZZING_ENGINE%', check: true).stdout().strip()
+        # cmd echoes the literal variable reference when it is unset.
+        is_fuzzing_build = fuzzing_engine != '' and fuzzing_engine != '%LIB_FUZZING_ENGINE%'
     else
         is_fuzzing_build = run_command('sh', '-c', 'echo $LIB_FUZZING_ENGINE', check: false).stdout().strip() != ''
     endif

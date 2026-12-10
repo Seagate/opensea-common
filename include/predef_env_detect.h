@@ -100,6 +100,7 @@
 #endif
 
 // https://en.wikipedia.org/wiki/Microsoft_Visual_C%2B%2B
+// https://learn.microsoft.com/en-us/cpp/overview/compiler-versions
 // MSVC version macros to assist with version checks
 #define MSC_6 600
 #define MSC_7 700

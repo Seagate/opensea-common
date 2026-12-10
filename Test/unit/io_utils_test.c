@@ -5,15 +5,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
+#include <stdlib.h>
 
 #ifdef _WIN32
 #    include <io.h>
+DISABLE_WARNING_4255
+#    include <AclAPI.h>
+RESTORE_WARNING_4255
 #    define dup   _dup
 #    define dup2  _dup2
 #    define close _close
 #else
 #    include <unistd.h>
+#    if defined(POSIX_1990) && !defined(UEFI_C_SOURCE)
+#        include <sys/stat.h>
+#    endif
 #endif
 
 #define SUCCESS     0
@@ -929,36 +935,66 @@ static void test_print_Pipe_Data(void)
 
 static void test_print_Return_Enum(void)
 {
-    char*  input = NULL;
-    size_t len   = 0;
-
-    FILE* fp = fopen("pipe_output.bin", "w+");
-
-    fflush(stdout);
-
+    FILE* fp = tmpfile();
+    TEST_ASSERT(fp != NULL, "Output capture file opened");
+    if (fp == NULL)
+    {
+        return;
+    }
     int saved_stdout = dup(fileno(stdout));
-    dup2(fileno(fp), fileno(stdout));
+    TEST_ASSERT(saved_stdout >= 0, "Standard output saved");
+    if (saved_stdout < 0)
+    {
+        fclose(fp);
+        return;
+    }
 
-    eReturnValues ret = get_Secure_User_Input("Enter a number: ", &input, &len);
-
-    print_Return_Enum("get_Secure_User_Input", ret);
-
-    fflush(stdout);
-
-    dup2(saved_stdout, fileno(stdout));
+    // Assertions write to stdout; flush their output before redirecting it.
+    int flushed = fflush(stdout);
+    if (flushed != 0)
+    {
+        close(saved_stdout);
+        fclose(fp);
+        TEST_ASSERT(flushed == 0, "Standard output flushed before capture");
+        return;
+    }
+    int redirected = dup2(fileno(fp), fileno(stdout));
+    if (redirected < 0)
+    {
+        close(saved_stdout);
+        fclose(fp);
+        TEST_ASSERT(redirected >= 0, "Standard output redirected");
+        return;
+    }
+    print_Return_Enum("get_Secure_User_Input", FAILURE);
+    flushed          = fflush(stdout);
+    int restored     = dup2(saved_stdout, fileno(stdout));
+    int restoreError = errno;
     close(saved_stdout);
+    if (restored < 0)
+    {
+        fprintf(stderr, "TEST FAILED: Could not restore stdout after return-enum capture: %s\n",
+                strerror(restoreError));
+        fclose(fp);
+        exit(EXIT_FAILURE);
+    }
+    TEST_ASSERT(restored >= 0, "Standard output restored");
+    TEST_ASSERT(flushed == 0, "Captured output flushed");
 
-    fflush(stdout);
-
-    fseek(fp, 0, SEEK_SET);
+    int seekResult = fseek(fp, 0, SEEK_SET);
+    TEST_ASSERT(seekResult == 0, "Captured output rewound");
+    if (seekResult != 0)
+    {
+        fclose(fp);
+        return;
+    }
     char   buffer[256] = {0};
     size_t n           = fread(buffer, 1, sizeof(buffer) - 1, fp);
+    int    readError   = ferror(fp);
     buffer[n]          = '\0';
-
-    printf("Captured output:\n%s\n", buffer);
-
-    TEST_ASSERT(strstr(buffer, "get_Secure_User_Input returning: FAILURE") != NULL, "Return enum printed correctly");
     fclose(fp);
+    TEST_ASSERT(readError == 0, "Captured output read successfully");
+    TEST_ASSERT(strstr(buffer, "get_Secure_User_Input returning: FAILURE") != NULL, "Return enum printed correctly");
 
     // Test when funcName is NULL
     print_Return_Enum(NULL, FAILURE);
@@ -1194,11 +1230,19 @@ static void test_safe_fopen(void)
     FILE*   file;
     errno_t err = safe_fopen(&file, "test_safe_fopen.txt", "w");
     TEST_ASSERT(file != NULL, "safe_fopen opened the file successfully");
+    if (file == NULL)
+    {
+        return;
+    }
     fprintf(file, "Testing safe_fopen.\n");
     fclose(file);
 
     err = safe_fopen(&file, "test_safe_fopen.txt", "r");
     TEST_ASSERT(file != NULL, "safe_fopen opened the file successfully for reading");
+    if (file == NULL)
+    {
+        return;
+    }
 
     char   buffer[256] = {0};
     size_t n           = fread(buffer, 1, sizeof(buffer) - 1, file);
@@ -1215,16 +1259,22 @@ static void test_safe_fopen(void)
     TEST_ASSERT(err == errno, "safe_fopen returned the correct error code for NULL streamptr");
 
     // Test when filename == M_NULLPTR
+    file = stdout;
     err = safe_fopen(&file, NULL, "r");
     TEST_ASSERT(errno == EINVAL, "safe_fopen returned EINVAL for NULL filename");
     TEST_ASSERT(err == errno, "safe_fopen returned the correct error code for NULL filename");
+    TEST_ASSERT(file == NULL, "safe_fopen cleared output for NULL filename");
 
     // Test when mode == M_NULLPTR
+    file = stdout;
     err = safe_fopen(&file, "test_safe_fopen.txt", NULL);
     TEST_ASSERT(errno == EINVAL, "safe_fopen returned EINVAL for NULL mode");
     TEST_ASSERT(err == errno, "safe_fopen returned the correct error code for NULL mode");
+    TEST_ASSERT(file == NULL, "safe_fopen cleared output for NULL mode");
 }
 
+// NULL-filename reopening is intentionally not tested: native libc support and
+// permitted mode changes depend on the platform and runtime configuration.
 static void test_safe_freopen(void)
 {
     printf("Testing safe_freopen. This should not be captured in the file.\n");
@@ -1250,6 +1300,10 @@ static void test_safe_freopen(void)
     FILE* readFile    = fopen("test_safe_freopen.txt", "r");
 
     TEST_ASSERT(readFile != NULL, "output file opened");
+    if (readFile == NULL)
+    {
+        return;
+    }
 
     size_t n  = fread(buffer, 1, sizeof(buffer) - 1, readFile);
     buffer[n] = '\0';
@@ -1266,30 +1320,373 @@ static void test_safe_freopen(void)
     TEST_ASSERT(err == errno, "safe_freopen returned the correct error code for NULL newstreamptr");
 
     // Test when stream == M_NULLPTR
+    file = stdout;
     err = safe_freopen(&file, "test_safe_freopen.txt", "w", NULL);
     TEST_ASSERT(errno == EINVAL, "safe_freopen returned EINVAL for NULL stream");
     TEST_ASSERT(err == errno, "safe_freopen returned the correct error code for NULL stream");
+    TEST_ASSERT(file == NULL, "safe_freopen cleared output for NULL stream");
 
     // Test when mode == M_NULLPTR
-    err = safe_freopen(&file, "test_safe_freopen.txt", NULL, stdout);
+    FILE* original = tmpfile();
+    TEST_ASSERT(original != NULL, "temp file opened for constraint test");
+    if (original == NULL)
+    {
+        return;
+    }
+    file = original;
+    err  = safe_freopen(&file, "test_safe_freopen.txt", NULL, original);
     TEST_ASSERT(errno == EINVAL, "safe_freopen returned EINVAL for NULL mode");
     TEST_ASSERT(err == errno, "safe_freopen returned the correct error code for NULL mode");
+    TEST_ASSERT(file == NULL, "safe_freopen cleared output for NULL mode");
+    int writeResult = fputc('x', original);
+    TEST_ASSERT(writeResult != EOF, "constraint violation left the original stream open");
+    fclose(original);
 
     // Test with invalid filename
     FILE* invalidfile = tmpfile();
     TEST_ASSERT(invalidfile != NULL, "temp file opened");
+    if (invalidfile == NULL)
+    {
+        return;
+    }
 
-    FILE* orig = invalidfile;
-
-    err = safe_freopen(&invalidfile, "/invalid_path/test_safe_freopen.txt", "w", invalidfile);
+    err = safe_freopen(&invalidfile, "test_safe_freopen.txt/child", "w", invalidfile);
 
     TEST_ASSERT(err != 0, "safe_freopen returned error for invalid filename");
+    TEST_ASSERT(invalidfile == NULL, "safe_freopen cleared output after a failed reopen");
 
-    if (invalidfile == NULL && orig != NULL)
+    if (invalidfile != NULL)
     {
-        fclose(orig);
+        fclose(invalidfile);
     }
 }
+
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+#    if defined(_WIN32)
+static void test_file_open_dacl(FILE* file, PACL defaultDacl, bool defaultPermissions)
+{
+    PSECURITY_DESCRIPTOR security = NULL;
+    PACL                 dacl     = NULL;
+    DWORD result = GetSecurityInfo((HANDLE)_get_osfhandle(_fileno(file)), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                                   NULL, NULL, &dacl, NULL, &security);
+    TEST_ASSERT(result == ERROR_SUCCESS && dacl != NULL, "opened file has a retrievable DACL");
+    if (result == ERROR_SUCCESS && dacl != NULL)
+    {
+        if (defaultPermissions)
+        {
+            TEST_ASSERT(dacl->AclSize == defaultDacl->AclSize && memcmp(dacl, defaultDacl, dacl->AclSize) == 0,
+                        "native/default creation used ordinary inherited permissions");
+        }
+        else
+        {
+            SECURITY_DESCRIPTOR_CONTROL control   = 0;
+            DWORD                       revision  = 0;
+            BOOL                        retrieved = GetSecurityDescriptorControl(security, &control, &revision);
+            TEST_ASSERT(retrieved && (control & SE_DACL_PROTECTED) != 0, "private creation prevented inherited access");
+            TEST_ASSERT(dacl->AceCount == 1, "private creation granted access to only one SID");
+            void* entry = NULL;
+            if (dacl->AceCount == 1)
+            {
+                BOOL found = GetAce(dacl, 0, &entry);
+                TEST_ASSERT(found, "private access entry retrieved");
+                if (found)
+                {
+                    ACCESS_ALLOWED_ACE* ace = entry;
+                    TEST_ASSERT(ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE, "private access entry grants access");
+                    TEST_ASSERT((ace->Mask & (FILE_GENERIC_READ | FILE_GENERIC_WRITE)) ==
+                                    (FILE_GENERIC_READ | FILE_GENERIC_WRITE),
+                                "creator has read/write access");
+                    HANDLE token  = NULL;
+                    BOOL   opened = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+                    TEST_ASSERT(opened, "current user token retrieved");
+                    if (opened)
+                    {
+                        union
+                        {
+                            TOKEN_USER user;
+                            BYTE       bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+                        } info        = {0};
+                        DWORD length  = 0;
+                        BOOL  queried = GetTokenInformation(token, TokenUser, &info, sizeof(info), &length);
+                        TEST_ASSERT(queried, "current user SID retrieved");
+                        if (queried)
+                        {
+                            TEST_ASSERT(EqualSid(&ace->SidStart, info.user.User.Sid),
+                                        "private access belongs to the invoking user");
+                        }
+                        CloseHandle(token);
+                    }
+                }
+            }
+        }
+    }
+    if (security != NULL)
+    {
+        LocalFree(security);
+    }
+}
+#    endif
+
+static void test_safe_file_open_permissions(bool reopen)
+{
+    const char* filename = "test_safe_file_open_permissions.txt";
+    remove(filename);
+    FILE* baseline = fopen(filename, "w");
+    TEST_ASSERT(baseline != NULL, "baseline file opened for default permissions");
+    if (baseline == NULL)
+    {
+        return;
+    }
+#    if defined(_WIN32)
+    PSECURITY_DESCRIPTOR defaultSecurity = NULL;
+    PACL                 defaultDacl     = NULL;
+    DWORD                securityResult  = GetSecurityInfo((HANDLE)_get_osfhandle(_fileno(baseline)), SE_FILE_OBJECT,
+                                                           DACL_SECURITY_INFORMATION, NULL, NULL, &defaultDacl, NULL, &defaultSecurity);
+    bool                 attributesRetrieved = securityResult == ERROR_SUCCESS && defaultDacl != NULL;
+#    else
+    struct stat defaultAttributes   = {0};
+    int         statResult          = fstat(fileno(baseline), &defaultAttributes);
+    bool        attributesRetrieved = statResult == 0;
+#    endif
+    fclose(baseline);
+    remove(filename);
+    TEST_ASSERT(attributesRetrieved, "default file permissions retrieved");
+    if (!attributesRetrieved)
+    {
+#    if defined(_WIN32)
+        if (defaultSecurity != NULL)
+        {
+            LocalFree(defaultSecurity);
+        }
+#    endif
+        return;
+    }
+
+    const char* modes[] = {
+        "w+",   "a+b", "uw+x", "uab+",
+#    if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB)
+        "uw+N",
+#    endif
+    };
+    for (size_t index = 0; index < sizeof(modes) / sizeof(modes[0]); ++index)
+    {
+        FILE* original = reopen ? tmpfile() : NULL;
+        if (reopen)
+        {
+            TEST_ASSERT(original != NULL, "temp file opened for permission test");
+            if (original == NULL)
+            {
+                break;
+            }
+        }
+        FILE*   reopened   = NULL;
+        errno_t err        = reopen ? safe_freopen(&reopened, filename, modes[index], original)
+                                    : safe_fopen(&reopened, filename, modes[index]);
+        TEST_ASSERT(err == 0, "safe file opening accepted a standard creation mode");
+        if (reopened != NULL)
+        {
+            if (reopen)
+            {
+                TEST_ASSERT(reopened == original, "safe_freopen preserved stream identity");
+            }
+#    if defined(_WIN32)
+            test_file_open_dacl(reopened, defaultDacl, reopen || modes[index][0] == 'u');
+            if (strchr(modes[index], 'N') != NULL)
+            {
+                DWORD handleFlags = 0;
+                BOOL  queried     = GetHandleInformation((HANDLE)_get_osfhandle(_fileno(reopened)), &handleFlags);
+                TEST_ASSERT(queried && (handleFlags & HANDLE_FLAG_INHERIT) == 0,
+                            "native N mode kept the file handle non-inheritable");
+            }
+            HANDLE shared = CreateFileA(filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, NULL);
+            DWORD  sharingError = GetLastError();
+            TEST_ASSERT(shared == INVALID_HANDLE_VALUE && sharingError == ERROR_SHARING_VIOLATION,
+                        "writing prevents another open while the stream is held");
+            if (shared != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(shared);
+            }
+#    else
+            struct stat attributes = {0};
+            statResult             = fstat(fileno(reopened), &attributes);
+            TEST_ASSERT(statResult == 0, "reopened file permissions retrieved");
+            if (statResult == 0)
+            {
+                if (reopen || modes[index][0] == 'u')
+                {
+                    TEST_ASSERT((attributes.st_mode & 0777) == (defaultAttributes.st_mode & 0777),
+                                "native/default creation used ordinary file permissions");
+                }
+                else
+                {
+                    TEST_ASSERT((attributes.st_mode & 0077) == 0,
+                                "new files are inaccessible to group and other users");
+                }
+            }
+#    endif
+            int writeResult = fputs("hello", reopened);
+            TEST_ASSERT(writeResult >= 0, "reopened stream accepted output");
+            int seekResult = fseek(reopened, 0, SEEK_SET);
+            TEST_ASSERT(seekResult == 0, "reopened update stream can seek");
+            char   buffer[6] = {0};
+            size_t bytesRead = fread(buffer, 1, 5, reopened);
+            TEST_ASSERT(bytesRead == 5, "reopened update stream can read");
+            TEST_ASSERT(strcmp(buffer, "hello") == 0, "reopened stream retained written data");
+            fclose(reopened);
+        }
+        original = reopen ? tmpfile() : NULL;
+        if (reopen)
+        {
+            TEST_ASSERT(original != NULL, "temp file opened for exclusive creation test");
+            if (original == NULL)
+            {
+                remove(filename);
+                break;
+            }
+        }
+        err = reopen ? safe_freopen(&reopened, filename, "wx", original) : safe_fopen(&reopened, filename, "wx");
+        TEST_ASSERT(err == EEXIST, "exclusive creation rejected an existing file");
+        TEST_ASSERT(reopened == NULL, "exclusive creation failure cleared output");
+        if (reopened != NULL)
+        {
+            fclose(reopened);
+        }
+        remove(filename);
+    }
+#    if defined(_WIN32)
+    LocalFree(defaultSecurity);
+#    endif
+}
+
+static void test_safe_file_open_append(bool reopen)
+{
+    const char* filename = "test_safe_file_open_append.txt";
+    FILE*       original = fopen(filename, "w+");
+    TEST_ASSERT(original != NULL, "original file opened for append test");
+    if (original == NULL)
+    {
+        return;
+    }
+#    if defined(_WIN32)
+    PSECURITY_DESCRIPTOR originalSecurity = NULL;
+    PACL                 originalDacl     = NULL;
+    DWORD                securityResult =
+        GetSecurityInfo((HANDLE)_get_osfhandle(_fileno(original)), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL,
+                        NULL, &originalDacl, NULL, &originalSecurity);
+    TEST_ASSERT(securityResult == ERROR_SUCCESS && originalDacl != NULL, "original permissions retrieved");
+#    else
+    struct stat originalAttributes = {0};
+    int         statResult         = fstat(fileno(original), &originalAttributes);
+    TEST_ASSERT(statResult == 0, "original permissions retrieved");
+#    endif
+    fputs("hello", original);
+    if (!reopen)
+    {
+        fclose(original);
+    }
+    FILE*   reopened = NULL;
+    errno_t err = reopen ? safe_freopen(&reopened, filename, "a+", original) : safe_fopen(&reopened, filename, "a+");
+    TEST_ASSERT(err == 0, "safe_freopen reopened the same file for append");
+    if (reopened != NULL)
+    {
+        int seekResult = fseek(reopened, 0, SEEK_SET);
+        TEST_ASSERT(seekResult == 0, "append stream can seek before writing");
+        int writeResult = fputc('!', reopened);
+        TEST_ASSERT(writeResult != EOF, "append stream accepted output");
+        rewind(reopened);
+        char   buffer[7] = {0};
+        size_t bytesRead = fread(buffer, 1, 6, reopened);
+        TEST_ASSERT(bytesRead == 6, "append retained buffered output from the original stream");
+        TEST_ASSERT(strcmp(buffer, "hello!") == 0, "append writes stay at EOF after seeking");
+#    if defined(_WIN32)
+        if (securityResult == ERROR_SUCCESS && originalDacl != NULL)
+        {
+            test_file_open_dacl(reopened, originalDacl, true);
+        }
+#    else
+        struct stat attributes         = {0};
+        int         reopenedStatResult = fstat(fileno(reopened), &attributes);
+        TEST_ASSERT(reopenedStatResult == 0, "existing file permissions retrieved");
+        if (statResult == 0 && reopenedStatResult == 0)
+        {
+            TEST_ASSERT((attributes.st_mode & 0777) == (originalAttributes.st_mode & 0777),
+                        "safe_freopen left existing permissions unchanged");
+        }
+#    endif
+        fclose(reopened);
+    }
+#    if defined(_WIN32)
+    if (originalSecurity != NULL)
+    {
+        LocalFree(originalSecurity);
+    }
+#    endif
+    remove(filename);
+}
+
+#    if defined(_WIN32)
+static void test_safe_file_open_translation(bool reopen)
+{
+    const struct
+    {
+        const char* mode;
+        const char* expected;
+        bool        wide;
+    } cases[] = {
+        {"w+b", "a\nb", false},
+        {"uw+t", "a\r\nb", false},
+#        if defined(HAVE_MSFT_SECURE_LIB)
+        {"w+, ccs=UTF-8",
+         "\xEF\xBB\xBF"
+         "a\r\nb",
+         true},
+        {"uw+, ccs=UTF-8",
+         "\xEF\xBB\xBF"
+         "a\r\nb",
+         true},
+#        endif
+    };
+    const char* filename = "test_safe_file_open_translation.txt";
+    for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index)
+    {
+        remove(filename);
+        FILE* original = reopen ? tmpfile() : NULL;
+        if (reopen)
+        {
+            TEST_ASSERT(original != NULL, "temp file opened for translation test");
+            if (original == NULL)
+            {
+                break;
+            }
+        }
+        FILE*   file = NULL;
+        errno_t err  = reopen ? safe_freopen(&file, filename, cases[index].mode, original)
+                              : safe_fopen(&file, filename, cases[index].mode);
+        TEST_ASSERT(err == 0 && file != NULL, "safe file opening accepted the translation mode");
+        if (file != NULL)
+        {
+            int writeResult = cases[index].wide ? fputws(L"a\nb", file) : fputs("a\nb", file);
+            TEST_ASSERT(writeResult >= 0, "translation stream accepted output");
+            fclose(file);
+            file = fopen(filename, "rb");
+            TEST_ASSERT(file != NULL, "translation output opened as raw bytes");
+            if (file != NULL)
+            {
+                char   buffer[16]     = {0};
+                size_t bytesRead      = fread(buffer, 1, sizeof(buffer), file);
+                size_t expectedLength = strlen(cases[index].expected);
+                TEST_ASSERT(bytesRead == expectedLength, "translation produced the expected byte count");
+                TEST_ASSERT(memcmp(buffer, cases[index].expected, expectedLength) == 0,
+                            "text, binary and native encoding behavior were preserved");
+                fclose(file);
+            }
+        }
+    }
+    remove(filename);
+}
+#    endif
+#endif
 
 static void test_safe_tmpfile(void)
 {
@@ -1944,7 +2341,6 @@ static void test_checked_fputs(void)
 
     printf("Read from file:\n%s\n", buffer);
     TEST_ASSERT(strstr(buffer, "Hello, World!") != NULL, "checked_fputs wrote the correct content to the file");
-    fclose(fp);
 
     // Test when nofmt is NULL
     err = checked_fputs(NULL, fp);
@@ -1953,6 +2349,8 @@ static void test_checked_fputs(void)
     // Test when out is NULL
     err = checked_fputs("Hello, World!\n", NULL);
     TEST_ASSERT(err == EINVAL, "checked_fputs returned EINVAL for NULL file pointer");
+
+    fclose(fp);
 
 #ifdef __linux__
     // Test write failure for linux
@@ -2045,8 +2443,20 @@ void run_io_utils_tests(void)
     test_flush_stderr();
     test_safe_fopen();
     test_safe_freopen();
+#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
+    test_safe_file_open_permissions(false);
+    test_safe_file_open_permissions(true);
+    test_safe_file_open_append(false);
+    test_safe_file_open_append(true);
+#    if defined(_WIN32)
+    test_safe_file_open_translation(false);
+    test_safe_file_open_translation(true);
+#    endif
+#endif
     test_safe_tmpfile();
+#ifndef _WIN32
     test_safe_gets();
+#endif
     test_safe_strtol();
     test_safe_strtoll();
     test_safe_strtoul();

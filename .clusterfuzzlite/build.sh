@@ -8,7 +8,8 @@ meson setup builddir \
   -Db_sanitize=none \
   -Dc_args="$CFLAGS" \
   -Dc_link_flags="${LDFLAGS:-}" \
-  --buildtype=debug
+  --buildtype=debug \
+  -Dtests=enabled
 
 # Compile the target
 meson compile -C builddir

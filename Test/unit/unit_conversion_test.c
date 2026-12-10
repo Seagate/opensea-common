@@ -308,7 +308,7 @@ static void test_kelvin_To_Fahrenheit(void) {
     TEST_ASSERT(fahrenheit == -459, "Expected FAHRENHEIT_ABSOLUTE_ZERO(-459) for kelvin value below absolute zero");
 }
 
-void run_unit_conversion_tests() {
+void run_unit_conversion_tests(void) {
     test_metric_Unit_Convert();
     test_capacity_Unit_Convert();
     test_celsius_To_Fahrenheit();

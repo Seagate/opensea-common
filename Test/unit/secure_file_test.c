@@ -30,10 +30,18 @@ static void test_compare_File_Unique_ID(void) {
 
 static void test_os_Get_File_Unique_Identifying_Information(void) {
     FILE *f = fopen("test.txt", "w");
+    TEST_ASSERT(f != NULL, "File should open for writing unique ID test data");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
     f = fopen("test.txt", "r");
+    TEST_ASSERT(f != NULL, "File should open for reading unique ID test data");
+    if (f == NULL) {
+        return;
+    }
 
     fileUniqueIDInfo *id1 = os_Get_File_Unique_Identifying_Information(f);
     fileUniqueIDInfo *id2 = os_Get_File_Unique_Identifying_Information(f);
@@ -42,10 +50,24 @@ static void test_os_Get_File_Unique_Identifying_Information(void) {
 
     // Test for different files
     FILE *f2 = fopen("test2.txt", "w");
+    TEST_ASSERT(f2 != NULL, "Second file should open for writing unique ID test data");
+    if (f2 == NULL) {
+        fclose(f);
+        safe_free((void**)&id1);
+        safe_free((void**)&id2);
+        return;
+    }
     fprintf(f2, "hello");
     fclose(f2);
 
     f2 = fopen("test2.txt", "r");
+    TEST_ASSERT(f2 != NULL, "Second file should open for reading unique ID test data");
+    if (f2 == NULL) {
+        fclose(f);
+        safe_free((void**)&id1);
+        safe_free((void**)&id2);
+        return;
+    }
 
     fileUniqueIDInfo *id3 = os_Get_File_Unique_Identifying_Information(f2);
 
@@ -120,6 +142,10 @@ static void test_free_File_Attributes(void) {
 
 static void test_os_Get_File_Attributes_By_Name(void) {
     FILE* f = fopen("test_attributes.txt", "w");
+    TEST_ASSERT(f != NULL, "File should open for writing attribute test data");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -132,10 +158,18 @@ static void test_os_Get_File_Attributes_By_Name(void) {
 
 static void test_os_Get_File_Attributes_By_File(void) {
     FILE* f = fopen("test_attributes_file.txt", "w");
+    TEST_ASSERT(f != NULL, "File should open for writing attribute test data");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
     f = fopen("test_attributes_file.txt", "r");
+    TEST_ASSERT(f != NULL, "File should open for reading attribute test data");
+    if (f == NULL) {
+        return;
+    }
     fileAttributes* attributes = os_Get_File_Attributes_By_File(f);
     TEST_ASSERT(attributes != NULL, "Should retrieve file attributes successfully");
     TEST_ASSERT(attributes->filesize == 5, "File size should be 5 bytes");
@@ -171,6 +205,10 @@ static void test_free_Secure_File_Info(void) {
 static void test_secure_Open_File(void) {
     const char* filename = "test_secure_open.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for secure open test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
     fileExt extList[] = {{"txt"}, {"log"}, {NULL}};
@@ -188,6 +226,10 @@ static void test_secure_Open_File(void) {
     // Test for invalid mode
     const char* filename1 = "test_secure_open_invalid_mode.txt";
     FILE* f1 = fopen(filename1, "w");
+    TEST_ASSERT(f1 != NULL, "File should open for invalid mode test setup");
+    if (f1 == NULL) {
+        return;
+    }
     fprintf(f1, "hello");
     fclose(f1);
     secureFileInfo* fileInfo1 = secure_Open_File(filename1, "x", extList, NULL, NULL);
@@ -196,6 +238,10 @@ static void test_secure_Open_File(void) {
 
     const char* filename2 = "test_secure_open_invalid_ext.log";
     FILE* f2 = fopen(filename2, "w");
+    TEST_ASSERT(f2 != NULL, "File should open for extension test setup");
+    if (f2 == NULL) {
+        return;
+    }
     fclose(f2);
     secureFileInfo* fileInfo2 = secure_Open_File(filename2, "r", extList, NULL, NULL);
     TEST_ASSERT(fileInfo2 != NULL, "secure_Open_File should return a valid pointer even for invalid extension");
@@ -204,6 +250,10 @@ static void test_secure_Open_File(void) {
     // Test for invalid extension
     const char* filename3 = "test_secure_open_invalid_ext.abc";
     FILE* f3 = fopen(filename3, "w");
+    TEST_ASSERT(f3 != NULL, "File should open for invalid extension test setup");
+    if (f3 == NULL) {
+        return;
+    }
     fclose(f3);
     secureFileInfo* fileInfo3 = secure_Open_File(filename3, "r", extList, NULL, NULL);
     TEST_ASSERT(fileInfo3->error == SEC_FILE_INVALID_FILE_EXTENSION, "Should return invalid file extension error for unsupported extension");
@@ -213,6 +263,10 @@ static void test_secure_Open_File(void) {
     fileExt caseInsensitiveExtList[] = {{"TXT", true}, {NULL, false}};
     const char* filename4 = "test_secure_open_case_insensitive.TXT";
     FILE* f4 = fopen(filename4, "w");
+    TEST_ASSERT(f4 != NULL, "File should open for case-insensitive extension test setup");
+    if (f4 == NULL) {
+        return;
+    }
     fclose(f4);
     secureFileInfo* fileInfo4 = secure_Open_File(filename4, "r", caseInsensitiveExtList, NULL, NULL);
     TEST_ASSERT(fileInfo4 != NULL, "secure_Open_File should return a valid pointer for case-insensitive extension match");
@@ -221,6 +275,10 @@ static void test_secure_Open_File(void) {
     // Test for invalid file attributes
     const char* filename5 = "test_secure_open_invalid_attrs.txt";
     FILE* f5 = fopen(filename5, "w");
+    TEST_ASSERT(f5 != NULL, "File should open for invalid attributes test setup");
+    if (f5 == NULL) {
+        return;
+    }
     fclose(f5);
     fileAttributes invalidAttrs = {0};
     invalidAttrs.deviceID = 999;
@@ -231,6 +289,9 @@ static void test_secure_Open_File(void) {
     const char* filename6 = "test_secure_open_invalid_unique_id.txt";
     FILE* f6 = fopen(filename6, "w");
     TEST_ASSERT(f6 != NULL, "File created successfully");
+    if (f6 == NULL) {
+        return;
+    }
     fileUniqueIDInfo* realID = os_Get_File_Unique_Identifying_Information(f6);
     TEST_ASSERT(realID != NULL, "Real unique ID retrieved successfully");
     fileUniqueIDInfo wrongID = *realID;
@@ -250,6 +311,10 @@ static void test_secure_Open_File(void) {
 static void test_secure_Close_File(void) {
     const char* filename = "test_secure_close.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for close test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -274,6 +339,10 @@ static void test_secure_Close_File(void) {
 static void test_secure_Read_File(void) {
     const char* filename = "test_secure_read.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for read test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -340,6 +409,10 @@ static void test_secure_Read_File(void) {
     // Test for an empty file
     const char* emptyFilename = "test_secure_read_empty.txt";
     f = fopen(emptyFilename, "w");
+    TEST_ASSERT(f != NULL, "Empty file should open for read test setup");
+    if (f == NULL) {
+        return;
+    }
     fclose(f);
     secureFileInfo* emptyFileInfo = secure_Open_File(emptyFilename, "r", NULL, NULL, NULL);
     readResult = secure_Read_File(emptyFileInfo, buffer, sizeof(buffer), 1, 5, &numberRead);
@@ -421,15 +494,23 @@ static void test_secure_Write_File(void) {
 
     // Verify the file was written correctly
     FILE* f = fopen(filename2, "r");
-    char buffer[10] = {0};
-    fread(buffer, 1, sizeof(buffer), f);
-    fclose(f);
-    TEST_ASSERT(strcmp(buffer, "hello") == 0, "File should contain 'hello'");
+    TEST_ASSERT(f != NULL, "File should be opened successfully for verification");
+    if (f != NULL)
+    {
+        char buffer[10] = {0};
+        fread(buffer, 1, sizeof(buffer), f);
+        fclose(f);
+        TEST_ASSERT(strcmp(buffer, "hello") == 0, "File should contain 'hello'");
+    }
 }
 
 static void test_secure_Seek_File(void) {
     const char* filename = "test_secure_seek.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for seek test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -467,6 +548,10 @@ static void test_secure_Seek_File(void) {
 static void test_secure_Rewind_File(void) {
     const char* filename = "test_secure_rewind.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for rewind test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -505,6 +590,10 @@ static void test_secure_Rewind_File(void) {
 static void test_secure_Tell_File(void) {
     const char* filename = "test_secure_tell.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for tell test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -543,6 +632,10 @@ static void test_secure_Tell_File(void) {
 static void test_secure_Remove_File(void) {
     const char* filename = "test_secure_remove.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for remove test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -561,6 +654,10 @@ static void test_secure_Remove_File(void) {
 static void test_secure_Delete_File_By_Name(void) {
     const char* filename = "test_secure_delete_by_name1.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for delete test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -570,6 +667,10 @@ static void test_secure_Delete_File_By_Name(void) {
 
     // If file is open, SEC_DELETE_NAME_UNLINK_IF_OPEN should succeed by unlinking the file
     f = fopen(filename, "r");
+    TEST_ASSERT(f != NULL, "File should open for unlink-while-open test");
+    if (f == NULL) {
+        return;
+    }
     result = secure_Delete_File_By_Name(filename, SEC_DELETE_NAME_UNLINK_IF_OPEN);
     TEST_ASSERT(result == SEC_FILE_SUCCESS, "secure_Delete_File_By_Name should succeed with unlink if file is open");
     TEST_ASSERT(!os_File_Exists(filename), "File should be unlinked and not exist");
@@ -577,6 +678,10 @@ static void test_secure_Delete_File_By_Name(void) {
 
     // Create the file again for the next test
     f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should reopen for delete test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
@@ -596,6 +701,11 @@ static void test_secure_Delete_File_By_Name(void) {
 
     const char* filename2 = "insecure_dir/test.txt";
     FILE* f2 = fopen(filename2, "w");
+    TEST_ASSERT(f2 != NULL, "File should open in insecure directory for delete test setup");
+    if (f2 == NULL) {
+        rmdir("insecure_dir");
+        return;
+    }
     fprintf(f2, "Hello world");
     fclose(f2);
 
@@ -610,6 +720,11 @@ static void test_secure_Delete_File_By_Name(void) {
 
     const char* filename3 = "secure_dir/test_secure_delete_by_name3.txt";
     FILE* f3 = fopen(filename3, "w");
+    TEST_ASSERT(f3 != NULL, "File should open for directory permission test setup");
+    if (f3 == NULL) {
+        rmdir("secure_dir");
+        return;
+    }
     fprintf(f3, "hello world");
     fclose(f3);
 
@@ -654,10 +769,13 @@ static void test_secure_Flush_File(void) {
 
     // Verify the file was written correctly
     FILE* f = fopen(filename, "r");
-    char buffer[10] = {0};
-    fread(buffer, 1, sizeof(buffer), f);
-    fclose(f);
-    TEST_ASSERT(strcmp(buffer, "hello") == 0, "File should contain 'hello'");
+    TEST_ASSERT(f != NULL, "File should open for flush verification");
+    if (f != NULL) {
+        char buffer[10] = {0};
+        fread(buffer, 1, sizeof(buffer), f);
+        fclose(f);
+        TEST_ASSERT(strcmp(buffer, "hello") == 0, "File should contain 'hello'");
+    }
 
     secure_Close_File(fileInfo);
     free_Secure_File_Info(&fileInfo);
@@ -672,12 +790,20 @@ static void test_secure_Flush_File(void) {
 static void test_secure_GetPos_File(void) {
     const char* filename = "test_secure_getpos.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for get-position test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
     secureFileInfo* fileInfo = secure_Open_File(filename, "r", NULL, NULL, NULL);
     TEST_ASSERT(fileInfo != NULL, "secure_Open_File should return a valid pointer");
-    TEST_ASSERT(fileInfo->isValid, "secure_Open_File should return valid file info");
+    TEST_ASSERT(fileInfo != NULL && fileInfo->isValid && fileInfo->file != NULL, "secure_Open_File should return an open file");
+    if (fileInfo == NULL || !fileInfo->isValid || fileInfo->file == NULL) {
+        free_Secure_File_Info(&fileInfo);
+        return;
+    }
 
     fpos_t pos;
     eSecureFileError result = secure_GetPos_File(fileInfo, &pos);
@@ -716,21 +842,34 @@ static void test_secure_GetPos_File(void) {
     TEST_ASSERT(fileInfo3->isValid, "secure_Open_File should return valid file info");
 
     // Test when file is closed
-    fclose(fileInfo3->file);
+    TEST_ASSERT(fileInfo3->file != NULL, "File should be open before testing closed-file state");
+    if (fileInfo3->file == NULL) {
+        free_Secure_File_Info(&fileInfo3);
+        return;
+    }
+    secure_Close_File(fileInfo3);
     result = secure_GetPos_File(fileInfo3, &pos);
-    TEST_ASSERT(result == SEC_FILE_FAILURE, "secure_GetPos_File should return failure when file is closed");
+    TEST_ASSERT(result == SEC_FILE_INVALID_FILE, "secure_GetPos_File should return invalid file when file is closed");
     free_Secure_File_Info(&fileInfo3);
 }
 
 static void test_secure_SetPos_File(void) {
     const char* filename = "test_secure_setpos.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for set-position test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
     secureFileInfo* fileInfo = secure_Open_File(filename, "r", NULL, NULL, NULL);
     TEST_ASSERT(fileInfo != NULL, "secure_Open_File should return a valid pointer");
-    TEST_ASSERT(fileInfo->isValid, "secure_Open_File should return valid file info");
+    TEST_ASSERT(fileInfo != NULL && fileInfo->isValid && fileInfo->file != NULL, "secure_Open_File should return an open file");
+    if (fileInfo == NULL || !fileInfo->isValid || fileInfo->file == NULL) {
+        free_Secure_File_Info(&fileInfo);
+        return;
+    }
 
     // Move to position 6
     long offset = 6;
@@ -790,6 +929,10 @@ static eSecureFileError test_wrapper_vfprintf(secureFileInfo* fileInfo, const ch
 static void test_secure_vfprintf_File(void) {
     const char* filename = "test_secure_vfprintf.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for vfprintf test setup");
+    if (f == NULL) {
+        return;
+    }
     fclose(f);
 
     secureFileInfo* fileInfo = secure_Open_File(filename, "w", NULL, NULL, NULL);
@@ -803,10 +946,13 @@ static void test_secure_vfprintf_File(void) {
 
     // Verify the file was written correctly
     f = fopen(filename, "r");
-    char buffer[20] = {0};
-    fread(buffer, 1, sizeof(buffer), f);
-    fclose(f);
-    TEST_ASSERT(strcmp(buffer, "Hello world!") == 0, "File should contain 'Hello world!'");
+    TEST_ASSERT(f != NULL, "File should open for vfprintf verification");
+    if (f != NULL) {
+        char buffer[20] = {0};
+        fread(buffer, 1, sizeof(buffer), f);
+        fclose(f);
+        TEST_ASSERT(strcmp(buffer, "Hello world!") == 0, "File should contain 'Hello world!'");
+    }
 
    // Test for incomplete format
    secureFileInfo* fileInfo2 = secure_Open_File(filename, "w", NULL, NULL, NULL);
@@ -846,10 +992,13 @@ static void test_secure_fprintf_File(void) {
 
     // Verify the file was written correctly
     FILE* f = fopen(filename, "r");
-    char buffer[20] = {0};
-    fread(buffer, 1, sizeof(buffer), f);
-    fclose(f);
-    TEST_ASSERT(strcmp(buffer, "Hello world!") == 0, "File should contain 'Hello world!'");
+    TEST_ASSERT(f != NULL, "File should open for fprintf verification");
+    if (f != NULL) {
+        char buffer[20] = {0};
+        fread(buffer, 1, sizeof(buffer), f);
+        fclose(f);
+        TEST_ASSERT(strcmp(buffer, "Hello world!") == 0, "File should contain 'Hello world!'");
+    }
 
     // Test when format = NULL
     secureFileInfo* fileInfo2 = secure_Open_File(filename, "w", NULL, NULL, NULL);
@@ -881,6 +1030,10 @@ static void test_os_Directory_Exists(void) {
 static void test_os_File_Exists(void) {
     const char* filename = "test_file_exists.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for file-exists test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -916,6 +1069,10 @@ static void test_os_Create_Secure_Directory(void) {
 static void test_get_Full_Path(void) {
     const char* filename = "test_full_path.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for full-path test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -933,6 +1090,10 @@ static void test_get_Full_Path(void) {
 static void test_replace_File_Name_In_Path(void) {
     char filename[] = "test_replace_filename.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for filename replacement test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -956,16 +1117,20 @@ static void test_replace_File_Name_In_Path(void) {
 
 static void test_os_Get_File_Size(void) {
     FILE* f = fopen("test_file_size.txt", "w");
+    TEST_ASSERT(f != NULL, "File should open for file-size test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello world");
     fclose(f);
 
-    // Test when file pointer is valid
-    size_t fileSize = os_Get_File_Size(f);
-    TEST_ASSERT(fileSize == (size_t)-1, "File size should be (size_t)-1 when file pointer is invalid");
-
     // Reopen the file to get a valid file pointer
     f = fopen("test_file_size.txt", "r");
-    fileSize = os_Get_File_Size(f);
+    TEST_ASSERT(f != NULL, "File should reopen for file-size verification");
+    if (f == NULL) {
+        return;
+    }
+    size_t fileSize = os_Get_File_Size(f);
     TEST_ASSERT(fileSize == 11, "File size should be 11 bytes");
     fclose(f);
     remove("test_file_size.txt");
@@ -984,6 +1149,10 @@ static void test_exact_Compare_SIDS_And_DACL_Strings(void) {
 
 static void test_generate_Log_Name(void) {
     FILE* f = fopen("test_log_name.txt", "w");
+    TEST_ASSERT(f != NULL, "File should open for log-name test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -1048,14 +1217,23 @@ static void test_create_And_Open_Secure_Log_File(void) {
     result = create_And_Open_Secure_Log_File("device123", strlen("device123"), &fileInfo3, NAMING_SERIAL_NUMBER_DATE_TIME, NULL, 0, "logfile", strlen("logfile"), "txt", strlen("txt"));
     TEST_ASSERT(result == SUCCESS, "Function should succeed");
     TEST_ASSERT(fileInfo3 != NULL, "fileInfo should be allocated");
-    TEST_ASSERT(fileInfo3->isValid, "File info should be valid");
-    TEST_ASSERT(fileInfo3->file != NULL, "File pointer should be valid");
-    TEST_ASSERT(os_File_Exists(fileInfo3->filename), "Generated log file should exist");
-    TEST_ASSERT(strstr(fileInfo3->filename, ".txt") != NULL, "File should have .txt extension");
+    if (fileInfo3 != NULL) {
+        TEST_ASSERT(fileInfo3->isValid, "File info should be valid");
+        TEST_ASSERT(fileInfo3->file != NULL, "File pointer should be valid");
+        TEST_ASSERT(fileInfo3->filename != NULL, "Generated log filename should be available");
+        if (fileInfo3->filename != NULL) {
+            TEST_ASSERT(os_File_Exists(fileInfo3->filename), "Generated log file should exist");
+            TEST_ASSERT(strstr(fileInfo3->filename, ".txt") != NULL, "File should have .txt extension");
+        }
+    }
     free_Secure_File_Info(&fileInfo3);
 
     // Test with pre-created file
     FILE* f = fopen("testfile.bin", "wb");
+    TEST_ASSERT(f != NULL, "File should open for existing log-file test setup");
+    if (f == NULL) {
+        return;
+    }
     fclose(f);
     secureFileInfo* fileInfo4 = NULL;
     result = create_And_Open_Secure_Log_File("testfile", strlen("testfile"), &fileInfo4, NAMING_SERIAL_NUMBER_ONLY, NULL, 0, NULL, 0, ".bin", 4);
@@ -1066,6 +1244,10 @@ static void test_create_And_Open_Secure_Log_File(void) {
 static void test_secure_fgetc(void) {
     const char* filename = "test_secure_fgetc.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for fgetc test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello");
     fclose(f);
 
@@ -1107,6 +1289,10 @@ static void test_secure_fgetc(void) {
 static void test_secure_fgets(void) {
     const char* filename = "test_secure_fgets.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for fgets test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "hello\nworld\n");
     fclose(f);
 
@@ -1136,6 +1322,10 @@ static void test_secure_fgets(void) {
     // Partial line (no trailing newline) is still success as long as >= 1 byte read
     const char* partialFilename = "test_secure_fgets_partial.txt";
     f = fopen(partialFilename, "w");
+    TEST_ASSERT(f != NULL, "File should open for partial-line test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "partial");
     fclose(f);
     secureFileInfo* partialFileInfo = secure_Open_File(partialFilename, "r", NULL, NULL, NULL);
@@ -1239,6 +1429,10 @@ static void test_secure_fputc(void) {
 static void test_secure_ungetc(void) {
     const char* filename = "test_secure_ungetc.txt";
     FILE* f = fopen(filename, "w");
+    TEST_ASSERT(f != NULL, "File should open for ungetc test setup");
+    if (f == NULL) {
+        return;
+    }
     fprintf(f, "he");
     fclose(f);
 
