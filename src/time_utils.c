@@ -612,16 +612,17 @@ struct tm* M_NULLABLE impl_safe_gmtime(const time_t* M_RESTRICT M_NONNULL timer,
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        // Disable constraint handling in case where gmtime returns NULL so we can handle the error, 
-        // then reenable it again.
-        struct tm* result = buf;
-        eConstraintHandler currentHandler = set_Constraint_Handler(ERR_IGNORE);
-        if (0 != safe_memcpy(buf, sizeof(struct tm), gmtime(timer), sizeof(struct tm)))
+        struct tm* converted = gmtime(timer);
+        if (converted == M_NULLPTR)
         {
-            result = M_NULLPTR;
+            return M_NULLPTR;
         }
-        set_Constraint_Handler(currentHandler);
-        return result;
+        // do not use safe_memcpy because we have already validated nullptrs here
+        // It will also be better optimized in this fallback case and should
+        // minimize the chance that the internal gmtime buffer is overwritten.
+        // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
+        memcpy(buf, converted, sizeof(struct tm));
+        return buf;
 #endif
     }
 }
@@ -672,14 +673,17 @@ struct tm* M_NULLABLE impl_safe_localtime(const time_t* M_RESTRICT M_NONNULL tim
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        struct tm* result = buf;
-        eConstraintHandler currentHandler = set_Constraint_Handler(ERR_IGNORE);
-        if (0 != safe_memcpy(buf, sizeof(struct tm), localtime(timer), sizeof(struct tm)))
+        struct tm* converted = localtime(timer);
+        if (converted == M_NULLPTR)
         {
-            result = M_NULLPTR;
+            return M_NULLPTR;
         }
-        set_Constraint_Handler(currentHandler);
-        return result;
+        // do not use safe_memcpy because we have already validated nullptrs here
+        // It will also be better optimized in this fallback case and should
+        // minimize the chance that the internal localtime buffer is overwritten.
+        // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
+        memcpy(buf, converted, sizeof(struct tm));
+        return buf;
 #endif
     }
 }
