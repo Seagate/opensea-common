@@ -2968,6 +2968,23 @@ void write_Data_Buffer(FILE* M_NONNULL           outputStream,
     internal_Print_Data_Buffer(dataBuffer, bufferLen, showPrint, true, outputStream);
 }
 
+M_NODISCARD
+M_NONNULL_PARAM_LIST(1)
+M_PARAM_RO(1)
+M_NULL_TERM_STRING(1)
+static const char* M_NULLABLE native_file_open_mode(const char* M_NONNULL mode)
+{
+    if (mode[0] != 'u')
+    {
+        return mode;
+    }
+    if (mode[1] == 'w' || mode[1] == 'a')
+    {
+        return mode + 1;
+    }
+    return M_NULLPTR;
+}
+
 #if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
 M_NODISCARD
 M_NONNULL_PARAM_LIST(1, 2)
@@ -3260,29 +3277,6 @@ static int platform_open_private(const char* M_NONNULL filename, const fileOpenM
     return descriptor;
 }
 
-#        if defined(HAVE_MSFT_SECURE_LIB)
-M_NODISCARD
-M_NONNULL_PARAM_LIST(1, 2)
-M_PARAM_RO(1)
-M_PARAM_RO(2)
-M_NULL_TERM_STRING(1)
-static const char* M_NULLABLE windows_native_file_mode(const char* M_NONNULL mode, const fileOpenMode* M_NONNULL parsed)
-{
-    if (!parsed->defaultPermissions)
-    {
-        return mode;
-    }
-    if (parsed->access == 'w' || parsed->access == 'a')
-    {
-        return mode + 1;
-    }
-    return M_NULLPTR;
-}
-#        endif
-
-#        define FILE_OPEN_NULL_DEVICE "\\\\.\\NUL"
-#        define FILE_OPEN_FILENO      _fileno
-#        define FILE_OPEN_DUP2        _dup2
 #        define FILE_OPEN_CLOSE       _close
 #        define FILE_OPEN_FDOPEN      _fdopen
 #    else
@@ -3309,9 +3303,6 @@ static int platform_open_private(const char* M_NONNULL filename, const fileOpenM
     mode_t permissions = M_STATIC_CAST(mode_t, mode->defaultPermissions ? 0666 : 0600);
     return open(filename, flags, permissions);
 }
-#        define FILE_OPEN_NULL_DEVICE "/dev/null"
-#        define FILE_OPEN_FILENO      fileno
-#        define FILE_OPEN_DUP2        dup2
 #        define FILE_OPEN_CLOSE       close
 #        define FILE_OPEN_FDOPEN      fdopen
 #    endif
@@ -3328,7 +3319,7 @@ static FILE* M_NULLABLE platform_fopen_private(const char* M_NONNULL filename, c
     if (!parse_file_open_mode(mode, &parsed))
     {
 #    if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB)
-        const char* nativeMode = windows_native_file_mode(mode, &parsed);
+        const char* nativeMode = native_file_open_mode(mode);
         if (nativeMode != M_NULLPTR)
         {
             FILE*   opened = M_NULLPTR;
@@ -3359,6 +3350,9 @@ static FILE* M_NULLABLE platform_fopen_private(const char* M_NONNULL filename, c
     }
     return opened;
 }
+#    undef FILE_OPEN_CLOSE
+#    undef FILE_OPEN_FDOPEN
+#endif
 
 M_NODISCARD
 M_NONNULL_PARAM_LIST(2, 3)
@@ -3367,79 +3361,34 @@ M_PARAM_RO(2)
 M_PARAM_RW(3)
 M_NULL_TERM_STRING(1)
 M_NULL_TERM_STRING(2)
-static FILE* M_NULLABLE platform_freopen_private(const char* M_NULLABLE filename,
-                                                 const char* M_NONNULL  mode,
-                                                 FILE* M_NONNULL        stream)
+static FILE* M_NULLABLE platform_freopen_native(const char* M_NULLABLE filename,
+                                                const char* M_NONNULL  mode,
+                                                FILE* M_NONNULL        stream)
 {
-#    if defined(_WIN32)
+#if defined(_WIN32) && !defined(UEFI_C_SOURCE)
     if (filename == M_NULLPTR)
     {
         fclose(stream);
         errno = ENOSYS;
         return M_NULLPTR;
     }
-#    endif
-    fileOpenMode parsed = {0};
-    if (!parse_file_open_mode(mode, &parsed))
+#endif
+    const char* nativeMode = native_file_open_mode(mode);
+    if (nativeMode == M_NULLPTR)
     {
-#    if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB)
-        const char* nativeMode = windows_native_file_mode(mode, &parsed);
-        if (nativeMode != M_NULLPTR)
-        {
-            FILE*   reopened = M_NULLPTR;
-            errno_t error    = freopen_s(&reopened, filename, nativeMode, stream);
-            errno            = error;
-            return error == 0 ? reopened : M_NULLPTR;
-        }
-#    endif
         fclose(stream);
         errno = EINVAL;
         return M_NULLPTR;
     }
-    if (filename == M_NULLPTR)
-    {
-        return freopen(M_NULLPTR, parsed.defaultPermissions ? mode + 1 : mode, stream);
-    }
-
-    // Reset stdio state and close the old file before opening its replacement.
-    // dup2 then replaces its descriptor without allocating another FILE object.
-    FILE* reopened = freopen(FILE_OPEN_NULL_DEVICE, parsed.streamMode, stream);
-    if (reopened == M_NULLPTR)
-    {
-        return M_NULLPTR;
-    }
-    // Clang's nullability conversion check does not narrow filename after the NULL branch.
-    int descriptor = platform_open_private(M_STATIC_CAST(const char* M_NONNULL, filename), &parsed);
-    if (descriptor < 0)
-    {
-        int error = errno;
-        fclose(reopened);
-        errno = error;
-        return M_NULLPTR;
-    }
-    if (FILE_OPEN_DUP2(descriptor, FILE_OPEN_FILENO(reopened)) < 0)
-    {
-        int error = errno;
-        FILE_OPEN_CLOSE(descriptor);
-        fclose(reopened);
-        errno = error;
-        return M_NULLPTR;
-    }
-    if (FILE_OPEN_CLOSE(descriptor) != 0)
-    {
-        int error = errno;
-        fclose(reopened);
-        errno = error;
-        return M_NULLPTR;
-    }
-    return reopened;
-}
-#    undef FILE_OPEN_NULL_DEVICE
-#    undef FILE_OPEN_FILENO
-#    undef FILE_OPEN_DUP2
-#    undef FILE_OPEN_CLOSE
-#    undef FILE_OPEN_FDOPEN
+#if defined(_WIN32) && defined(HAVE_MSFT_SECURE_LIB) && !defined(UEFI_C_SOURCE)
+    FILE*   reopened = M_NULLPTR;
+    errno_t error    = freopen_s(&reopened, filename, nativeMode, stream);
+    errno            = error;
+    return error == 0 ? reopened : M_NULLPTR;
+#else
+    return freopen(filename, nativeMode, stream);
 #endif
+}
 
 M_PARAM_RW(1)
 M_PARAM_RO(2)
@@ -3488,11 +3437,7 @@ errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE news
     else
     {
         errno         = 0;
-#if (defined(POSIX_1990) || defined(_WIN32)) && !defined(UEFI_C_SOURCE)
-        *newstreamptr = platform_freopen_private(filename, mode, stream);
-#else
-        *newstreamptr = freopen(filename, mode, stream);
-#endif
+        *newstreamptr = platform_freopen_native(filename, mode, stream);
         if (*newstreamptr == M_NULLPTR)
         {
             error = errno;

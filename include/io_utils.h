@@ -913,12 +913,19 @@ extern "C"
     //! \param[in] mode The mode in which to reopen the file.
     //! \param[in] stream The existing FILE pointer to be reopened.
     //! \return Zero on success, or an error code on failure.
-    //! \note Constraint violations leave the original stream open. Other failures close it.
-    //!       NULL-filename mode changes are implementation-defined.
-    //!       Creation permissions and Windows sharing follow safe_fopen.
-    //!       POSIX supports standard C modes; Microsoft CRT extensions retain native semantics.
-    //!       Windows NULL-filename requests return ENOSYS. Other systems use ordinary
-    //!       freopen, including for NULL filenames, with the native implementation's limitations.
+    //! \note Constraint violations leave the original stream open. Do not reuse the original
+    //!       stream after a failed reopening. Reopening uses native freopen/freopen_s,
+    //!       including native stream locking, creation permissions, and mode extensions.
+    //!       Unlike safe_fopen, owner-only creation permissions are not guaranteed.
+    //!       A leading 'u' with 'w' or 'a' is removed before calling the native function for compatibility.
+    //!       C and POSIX permit a NULL filename to request a mode change, but the
+    //!       underlying implementation determines which changes, if any, are supported.
+    //!       This wrapper does not emulate unsupported changes. On Windows, NULL-filename
+    //!       requests close the original stream and return ENOSYS.
+    //!
+    //! \note NULL-filename reopening is intentionally excluded from unit tests because
+    //!       support and behavior vary between native implementations and configurations.
+    //! \sa safe_freopen_impl for platform-specific implementation notes.
     //!
     //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
     //!
@@ -949,12 +956,19 @@ extern "C"
     //! \param[in] mode The mode in which to reopen the file.
     //! \param[in] stream The existing FILE pointer to be reopened.
     //! \return Zero on success, or an error code on failure.
-    //! \note Constraint violations leave the original stream open. Other failures close it.
-    //!       NULL-filename mode changes are implementation-defined.
-    //!       Creation permissions and Windows sharing follow safe_fopen.
-    //!       POSIX supports standard C modes; Microsoft CRT extensions retain native semantics.
-    //!       Windows NULL-filename requests return ENOSYS. Other systems use ordinary
-    //!       freopen, including for NULL filenames, with the native implementation's limitations.
+    //! \note Constraint violations leave the original stream open. Do not reuse the original
+    //!       stream after a failed reopening. Reopening uses native freopen/freopen_s,
+    //!       including native stream locking, creation permissions, and mode extensions.
+    //!       Unlike safe_fopen, owner-only creation permissions are not guaranteed.
+    //!       A leading 'u' with 'w' or 'a' is removed before calling the native function.
+    //!       C and POSIX permit a NULL filename to request a mode change, but the
+    //!       underlying implementation determines which changes, if any, are supported.
+    //!       This wrapper does not emulate unsupported changes. On Windows, NULL-filename
+    //!       requests close the original stream and return ENOSYS.
+    //!
+    //! \note NULL-filename reopening is intentionally excluded from unit tests because
+    //!       support and behavior vary between native implementations and configurations.
+    //! \sa safe_freopen_impl for platform-specific implementation notes.
     //!
     //! \note The following errors are detected at runtime and call the currently installed constraint handler function:
     //!
