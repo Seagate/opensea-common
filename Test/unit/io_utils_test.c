@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
+#include <stdlib.h>
 
 #ifdef _WIN32
 #    include <io.h>
@@ -935,6 +935,67 @@ static void test_print_Pipe_Data(void)
 
 static void test_print_Return_Enum(void)
 {
+    FILE* fp = tmpfile();
+    TEST_ASSERT(fp != NULL, "Output capture file opened");
+    if (fp == NULL)
+    {
+        return;
+    }
+    int saved_stdout = dup(fileno(stdout));
+    TEST_ASSERT(saved_stdout >= 0, "Standard output saved");
+    if (saved_stdout < 0)
+    {
+        fclose(fp);
+        return;
+    }
+
+    // Assertions write to stdout; flush their output before redirecting it.
+    int flushed = fflush(stdout);
+    if (flushed != 0)
+    {
+        close(saved_stdout);
+        fclose(fp);
+        TEST_ASSERT(flushed == 0, "Standard output flushed before capture");
+        return;
+    }
+    int redirected = dup2(fileno(fp), fileno(stdout));
+    if (redirected < 0)
+    {
+        close(saved_stdout);
+        fclose(fp);
+        TEST_ASSERT(redirected >= 0, "Standard output redirected");
+        return;
+    }
+    print_Return_Enum("get_Secure_User_Input", FAILURE);
+    flushed          = fflush(stdout);
+    int restored     = dup2(saved_stdout, fileno(stdout));
+    int restoreError = errno;
+    close(saved_stdout);
+    if (restored < 0)
+    {
+        fprintf(stderr, "TEST FAILED: Could not restore stdout after return-enum capture: %s\n",
+                strerror(restoreError));
+        fclose(fp);
+        exit(EXIT_FAILURE);
+    }
+    TEST_ASSERT(restored >= 0, "Standard output restored");
+    TEST_ASSERT(flushed == 0, "Captured output flushed");
+
+    int seekResult = fseek(fp, 0, SEEK_SET);
+    TEST_ASSERT(seekResult == 0, "Captured output rewound");
+    if (seekResult != 0)
+    {
+        fclose(fp);
+        return;
+    }
+    char   buffer[256] = {0};
+    size_t n           = fread(buffer, 1, sizeof(buffer) - 1, fp);
+    int    readError   = ferror(fp);
+    buffer[n]          = '\0';
+    fclose(fp);
+    TEST_ASSERT(readError == 0, "Captured output read successfully");
+    TEST_ASSERT(strstr(buffer, "get_Secure_User_Input returning: FAILURE") != NULL, "Return enum printed correctly");
+
     // Test when funcName is NULL
     print_Return_Enum(NULL, FAILURE);
 
