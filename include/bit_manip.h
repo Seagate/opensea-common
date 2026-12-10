@@ -2461,13 +2461,13 @@ extern "C"
                 unsigned long long: count_leading_zeros_ull)(value)
 #    else
 #        define count_leading_zeros(value)                                                                             \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? count_leading_zeros_ull(value)                                                                      \
              : sizeof(value) == sizeof(unsigned long)  ? count_leading_zeros_ul(value)                                 \
              : sizeof(value) == sizeof(unsigned int)   ? count_leading_zeros_ui(value)                                 \
              : sizeof(value) == sizeof(unsigned short) ? count_leading_zeros_us(value)                                 \
                                                        : count_leading_zeros_uc(value)                                 \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -2557,13 +2557,13 @@ extern "C"
                 unsigned long long: count_leading_ones_ull)(value)
 #    else
 #        define count_leading_ones(value)                                                                              \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? count_leading_ones_ull(value)                                                                       \
              : sizeof(value) == sizeof(unsigned long)  ? count_leading_ones_ul(value)                                  \
              : sizeof(value) == sizeof(unsigned int)   ? count_leading_ones_ui(value)                                  \
              : sizeof(value) == sizeof(unsigned short) ? count_leading_ones_us(value)                                  \
                                                        : count_leading_ones_uc(value)                                  \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -2748,13 +2748,13 @@ extern "C"
                 unsigned long long: count_trailing_zeros_ull)(value)
 #    else
 #        define count_trailing_zeros(value)                                                                            \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? count_trailing_zeros_ull(value)                                                                     \
              : sizeof(value) == sizeof(unsigned long)  ? count_trailing_zeros_ul(value)                                \
              : sizeof(value) == sizeof(unsigned int)   ? count_trailing_zeros_ui(value)                                \
              : sizeof(value) == sizeof(unsigned short) ? count_trailing_zeros_us(value)                                \
                                                        : count_trailing_zeros_uc(value)                                \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -2844,13 +2844,13 @@ extern "C"
                 unsigned long long: count_trailing_ones_ull)(value)
 #    else
 #        define count_trailing_ones(value)                                                                             \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? count_trailing_ones_ull(value)                                                                      \
              : sizeof(value) == sizeof(unsigned long)  ? count_trailing_ones_ul(value)                                 \
              : sizeof(value) == sizeof(unsigned int)   ? count_trailing_ones_ui(value)                                 \
              : sizeof(value) == sizeof(unsigned short) ? count_trailing_ones_us(value)                                 \
                                                        : count_trailing_ones_uc(value)                                 \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif
 
@@ -3005,13 +3005,13 @@ extern "C"
                 unsigned long long: first_leading_one_ull)(value)
 #    else
 #        define first_leading_one(value)                                                                               \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? first_leading_one_ull(value)                                                                        \
              : sizeof(value) == sizeof(unsigned long)  ? first_leading_one_ul(value)                                   \
              : sizeof(value) == sizeof(unsigned int)   ? first_leading_one_ui(value)                                   \
              : sizeof(value) == sizeof(unsigned short) ? first_leading_one_us(value)                                   \
                                                        : first_leading_one_uc(value)                                   \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3101,13 +3101,13 @@ extern "C"
                 unsigned long long: first_leading_zero_ull)(value)
 #    else
 #        define first_leading_zero(value)                                                                              \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? first_leading_zero_ull(value)                                                                       \
              : sizeof(value) == sizeof(unsigned long)  ? first_leading_zero_ul(value)                                  \
              : sizeof(value) == sizeof(unsigned int)   ? first_leading_zero_ui(value)                                  \
              : sizeof(value) == sizeof(unsigned short) ? first_leading_zero_us(value)                                  \
                                                        : first_leading_zero_uc(value)                                  \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3240,11 +3240,13 @@ extern "C"
                 unsigned long long: count_ones_ull)(value)
 #    else
 #        define count_ones(value)                                                                                      \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long) ? count_ones_ull(value)  \
-             : sizeof(value) == sizeof(unsigned long)                                         ? count_ones_ul(value)   \
-             : sizeof(value) == sizeof(unsigned int)                                          ? count_ones_ui(value)   \
-             : sizeof(value) == sizeof(unsigned short)                                        ? count_ones_us(value)   \
-                                                       : count_ones_uc(value) RESTORE_WARNING_CONVERSION_DATA_LOSS)
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
+                 ? count_ones_ull(value)                                                                               \
+             : sizeof(value) == sizeof(unsigned long)  ? count_ones_ul(value)                                          \
+             : sizeof(value) == sizeof(unsigned int)   ? count_ones_ui(value)                                          \
+             : sizeof(value) == sizeof(unsigned short) ? count_ones_us(value)                                          \
+                                                       : count_ones_uc(value)                                          \
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3334,11 +3336,13 @@ extern "C"
                 unsigned long long: count_zeros_ull)(value)
 #    else
 #        define count_zeros(value)                                                                                     \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long) ? count_zeros_ull(value) \
-             : sizeof(value) == sizeof(unsigned long)                                         ? count_zeros_ul(value)  \
-             : sizeof(value) == sizeof(unsigned int)                                          ? count_zeros_ui(value)  \
-             : sizeof(value) == sizeof(unsigned short)                                        ? count_zeros_us(value)  \
-                                                       : count_zeros_uc(value) RESTORE_WARNING_CONVERSION_DATA_LOSS)
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
+                 ? count_zeros_ull(value)                                                                              \
+             : sizeof(value) == sizeof(unsigned long)  ? count_zeros_ul(value)                                         \
+             : sizeof(value) == sizeof(unsigned int)   ? count_zeros_ui(value)                                         \
+             : sizeof(value) == sizeof(unsigned short) ? count_zeros_us(value)                                         \
+                                                       : count_zeros_uc(value)                                         \
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif
 
@@ -3418,13 +3422,13 @@ extern "C"
                 unsigned long long: has_single_bit_ull)(value)
 #    else
 #        define has_single_bit(value)                                                                                  \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? has_single_bit_ull(value)                                                                           \
              : sizeof(value) == sizeof(unsigned long)  ? has_single_bit_ul(value)                                      \
              : sizeof(value) == sizeof(unsigned int)   ? has_single_bit_ui(value)                                      \
              : sizeof(value) == sizeof(unsigned short) ? has_single_bit_us(value)                                      \
                                                        : has_single_bit_uc(value)                                      \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3514,13 +3518,13 @@ extern "C"
                 unsigned long long: get_req_bit_width_ull)(value)
 #    else
 #        define get_req_bit_width(value)                                                                               \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? get_req_bit_width_ull(value)                                                                        \
              : sizeof(value) == sizeof(unsigned long)  ? get_req_bit_width_ul(value)                                   \
              : sizeof(value) == sizeof(unsigned int)   ? get_req_bit_width_ui(value)                                   \
              : sizeof(value) == sizeof(unsigned short) ? get_req_bit_width_us(value)                                   \
                                                        : get_req_bit_width_uc(value)                                   \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3610,11 +3614,13 @@ extern "C"
                 unsigned long long: bit_floor_ull)(value)
 #    else
 #        define bit_floor(value)                                                                                       \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long) ? bit_floor_ull(value)   \
-             : sizeof(value) == sizeof(unsigned long)                                         ? bit_floor_ul(value)    \
-             : sizeof(value) == sizeof(unsigned int)                                          ? bit_floor_ui(value)    \
-             : sizeof(value) == sizeof(unsigned short)                                        ? bit_floor_us(value)    \
-                                                       : bit_floor_uc(value) RESTORE_WARNING_CONVERSION_DATA_LOSS)
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
+                 ? bit_floor_ull(value)                                                                                \
+             : sizeof(value) == sizeof(unsigned long)  ? bit_floor_ul(value)                                           \
+             : sizeof(value) == sizeof(unsigned int)   ? bit_floor_ui(value)                                           \
+             : sizeof(value) == sizeof(unsigned short) ? bit_floor_us(value)                                           \
+                                                       : bit_floor_uc(value)                                           \
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3704,11 +3710,13 @@ extern "C"
                 unsigned long long: bit_ceil_ull)(value)
 #    else
 #        define bit_ceil(value)                                                                                        \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long) ? bit_ceil_ull(value)    \
-             : sizeof(value) == sizeof(unsigned long)                                         ? bit_ceil_ul(value)     \
-             : sizeof(value) == sizeof(unsigned int)                                          ? bit_ceil_ui(value)     \
-             : sizeof(value) == sizeof(unsigned short)                                        ? bit_ceil_us(value)     \
-                                                       : bit_ceil_uc(value) RESTORE_WARNING_CONVERSION_DATA_LOSS)
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
+                 ? bit_ceil_ull(value)                                                                                 \
+             : sizeof(value) == sizeof(unsigned long)  ? bit_ceil_ul(value)                                            \
+             : sizeof(value) == sizeof(unsigned int)   ? bit_ceil_ui(value)                                            \
+             : sizeof(value) == sizeof(unsigned short) ? bit_ceil_us(value)                                            \
+                                                       : bit_ceil_uc(value)                                            \
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3794,13 +3802,13 @@ extern "C"
                 unsigned long long: rotate_left_ull)(value, count)
 #    else
 #        define rotate_left(value, count)                                                                              \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? rotate_left_ull(value, count)                                                                       \
              : sizeof(value) == sizeof(unsigned long)  ? rotate_left_ul(value, count)                                  \
              : sizeof(value) == sizeof(unsigned int)   ? rotate_left_ui(value, count)                                  \
              : sizeof(value) == sizeof(unsigned short) ? rotate_left_us(value, count)                                  \
                                                        : rotate_left_uc(value, count)                                  \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 
@@ -3886,13 +3894,13 @@ extern "C"
                 unsigned long long: rotate_right_ull)(value, count)
 #    else
 #        define rotate_right(value, count)                                                                             \
-            (DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                          \
+            (MSVC_DISABLE_WARNING_CONVERSION_DATA_LOSS sizeof(value) == sizeof(unsigned long long)                     \
                  ? rotate_right_ull(value, count)                                                                      \
              : sizeof(value) == sizeof(unsigned long)  ? rotate_right_ul(value, count)                                 \
              : sizeof(value) == sizeof(unsigned int)   ? rotate_right_ui(value, count)                                 \
              : sizeof(value) == sizeof(unsigned short) ? rotate_right_us(value, count)                                 \
                                                        : rotate_right_uc(value, count)                                 \
-                                                             RESTORE_WARNING_CONVERSION_DATA_LOSS)
+                                                             MSVC_RESTORE_WARNING_CONVERSION_DATA_LOSS)
 #    endif
 #endif // __cplusplus
 

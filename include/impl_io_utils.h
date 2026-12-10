@@ -116,8 +116,8 @@ extern "C"
     M_PARAM_RW(1)
     M_PARAM_RO(2)
     M_PARAM_RO(3)
-    M_NULL_TERM_STRING(1)
     M_NULL_TERM_STRING(2)
+    M_NULL_TERM_STRING(3)
     CONSTRAINT_NO_DISCARD errno_t safe_fopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE streamptr,
                                                   const char* M_RESTRICT M_NONNULL                  filename,
                                                   const char* M_RESTRICT M_NONNULL                  mode,
@@ -143,9 +143,46 @@ extern "C"
     //! \brief Reopens a file with bounds checking.
     //!
     //! This function reopens a file with bounds checking, similar to the C11 Annex K `freopen_s` function.
+    //! Native reopening supplies stream locking and creation permissions; unlike safe_fopen_impl,
+    //! private creation is not guaranteed. A valid leading 'u' is removed before forwarding the mode.
     //!
-    //! \param[out] newstreamptr Pointer to the FILE pointer that will be set to the reopened file.
-    //! \param[in] filename The name of the file to reopen.
+    //! \details After constraint checking and mode-prefix normalization, reopening is delegated
+    //! to native freopen, or freopen_s when the Microsoft secure CRT is available on Windows.
+    //! This wrapper does not replace the native stream-locking or mode-change implementation.
+    //! On Windows, a NULL filename is explicitly rejected by closing the stream and returning
+    //! ENOSYS, rather than passing the unsupported request to the CRT.
+    //!
+    //! \par NULL-filename portability
+    //! C and POSIX allow a NULL filename to request a mode change on the existing stream.
+    //! Which changes are permitted, if any, and under what circumstances are implementation-defined.
+    //! Native support is the limiting factor; this wrapper does not provide a portability fallback.
+    //! NULL-filename reopening is intentionally not unit-tested because native behavior differs.
+    //!
+    //! \par Native implementation source-analysis notes
+    //! These observations describe the examined sources, not guarantees for every version or configuration:
+    //! - GNU glibc on Linux reopens file-backed streams through a /proc/self/fd/N pathname.
+    //!   This depends on procfs availability, object type, and permissions. Older implementations,
+    //!   including the examined Ubuntu glibc 2.39 runtime, leak the stream allocation on failed
+    //!   reopening; upstream bug 32140 was fixed in commit
+    //!   https://github.com/gnutools/glibc/commit/9c0d6f7a1046aba111e25e34ec07242853e859dc .
+    //!   Callers must not attempt to compensate by closing the invalid original stream.
+    //! - FreeBSD supports NULL filenames for compatible descriptor access modes. It can change
+    //!   append status, truncate for write mode, and reset stream state, but cannot upgrade a
+    //!   read-only descriptor to read/write access.
+    //! - OpenBSD's examined implementation has no NULL-filename mode-change path. It passes
+    //!   the filename to open and closes the original stream when opening fails.
+    //! - illumos supports compatible mode changes only when its C99/SUSv3 runtime-conformance
+    //!   setting enables NULL-filename reopening. The default libc setting disables it;
+    //!   the conforming CRT object values-xpg6.o enables it. C99 language syntax alone must
+    //!   not be assumed to select that runtime behavior.
+    //! - musl's NULL-filename path changes descriptor flags using fcntl(F_SETFL), rather than
+    //!   reopening the file. On Linux, this cannot change descriptor access rights or truncate
+    //!   the file. This path also retains the stream's existing read/write restrictions;
+    //!   successful return must not be interpreted as glibc-equivalent mode conversion.
+    //! - Microsoft's UCRT does not implement NULL-filename mode changes.
+    //!
+    //! \param[out] newstreamptr Receives the reopened stream, or NULL on error.
+    //! \param[in] filename The name of the file to reopen, or NULL to request a mode change.
     //! \param[in] mode The mode in which to reopen the file.
     //! \param[in] stream The original file stream to be reopened.
     //! \param[in] file The source file name where this function is called.
@@ -164,10 +201,10 @@ extern "C"
     M_PARAM_RO(2)
     M_PARAM_RO(3)
     M_PARAM_RW(4)
-    M_NULL_TERM_STRING(1)
     M_NULL_TERM_STRING(2)
+    M_NULL_TERM_STRING(3)
     CONSTRAINT_NO_DISCARD errno_t safe_freopen_impl(FILE* M_RESTRICT M_NONNULL* M_RESTRICT M_NULLABLE newstreamptr,
-                                                    const char* M_RESTRICT M_NONNULL                  filename,
+                                                    const char* M_RESTRICT M_NULLABLE                 filename,
                                                     const char* M_RESTRICT M_NONNULL                  mode,
                                                     FILE* M_RESTRICT M_NONNULL                        stream,
                                                     const char* M_NULLABLE                            file,
@@ -176,7 +213,6 @@ extern "C"
                                                     const char* M_NULLABLE                            expression)
         // clang-format off
         M_DIAG_ERROR(M_NULL_OUTSTREAM_CHECK(newstreamptr), "newstreamptr is NULL")
-        M_DIAG_ERROR(M_NULL_IO_CONST_CHAR_CHECK(filename), "filename is NULL")
         M_DIAG_ERROR(M_NULL_IO_CONST_CHAR_CHECK(mode), "mode is NULL")
         M_DIAG_ERROR(M_NULL_STREAM_CHECK(stream), "stream is NULL")
         // clang-format on

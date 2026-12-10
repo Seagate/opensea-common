@@ -115,13 +115,11 @@ static M_INLINE int win_filetime_to_struct_timespec(struct timespec* ts, int bas
     epoch.wDayOfWeek = WORD_C(4); // Thursday
     epoch.wDay       = WORD_C(1);
     GetSystemTimeAsFileTime(&ftnow);
-    safe_memcpy(&nowAsInt, sizeof(ULARGE_INTEGER), &ftnow,
-                sizeof(FILETIME)); // these are both 8 bytes in size, so it SHOULD
-                                   // be fine and MSFT says to do this-TJE
+    M_IGNORE_SAFE_ERRNO_CALL(safe_memcpy(&nowAsInt, sizeof(ULARGE_INTEGER), &ftnow,
+                sizeof(FILETIME)), "these are both 8 bytes in size, so it SHOULD be fine and MSFT says to do this");
     SystemTimeToFileTime(&epoch, &epochfile);
-    safe_memcpy(&epochAsInt, sizeof(ULARGE_INTEGER), &epochfile,
-                sizeof(FILETIME));                // these are both 8 bytes in size, so it SHOULD
-                                                  // be fine and MSFT says to do this-TJE
+    M_IGNORE_SAFE_ERRNO_CALL(safe_memcpy(&epochAsInt, sizeof(ULARGE_INTEGER), &epochfile,
+                sizeof(FILETIME)), "these are both 8 bytes in size, so it SHOULD be fine and MSFT says to do this");
     if (nowAsInt.QuadPart >= epochAsInt.QuadPart) // this should always be true, but seems like
                                                   // microsoft is likely checking this, so
                                                   // checking this as well-TJE
@@ -191,7 +189,10 @@ static M_INLINE int struct_tm_to_struct_timespec(struct timespec* ts, int base)
         return UINT64_C(0);
     }
     M_INITIALIZE_STRUCTURE(&nowstruct, sizeof(struct tm));
-    get_UTCtime(&currentTime, &nowstruct);
+    if (get_UTCtime(&currentTime, &nowstruct) == M_NULLPTR)
+    {
+        return 0;
+    }
     uint64_t currentyear = (M_STATIC_CAST(uint64_t, nowstruct.tm_year) + UINT64_C(1900));
     if (currentyear >= UINT64_C(1970))
     {
@@ -604,16 +605,26 @@ struct tm* M_NULLABLE impl_safe_gmtime(const time_t* M_RESTRICT M_NONNULL timer,
         {
             return M_NULLPTR;
         }
+        return buf;
 #else
         // There may be better options beyond what is done below, but it may be
         // a per-system implementation or something like that
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        safe_memcpy(buf, sizeof(struct tm), gmtime(timer), sizeof(struct tm));
+        struct tm* converted = gmtime(timer);
+        if (converted == M_NULLPTR)
+        {
+            return M_NULLPTR;
+        }
+        // do not use safe_memcpy because we have already validated nullptrs here
+        // It will also be better optimized in this fallback case and should
+        // minimize the chance that the internal gmtime buffer is overwritten.
+        // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
+        memcpy(buf, converted, sizeof(struct tm));
+        return buf;
 #endif
     }
-    return buf;
 }
 
 M_PARAM_RO(1)
@@ -655,16 +666,26 @@ struct tm* M_NULLABLE impl_safe_localtime(const time_t* M_RESTRICT M_NONNULL tim
         {
             return M_NULLPTR;
         }
+        return buf;
 #else
         // There may be better options beyond what is done below, but it may be
         // a per-system implementation or something like that
         //       So there is room for improvement in this fallback function
         // Last thing we can do is use the unsafe version and copy it
         // immediately to our own buffer if nothing else is possible
-        safe_memcpy(buf, sizeof(struct tm), localtime(timer), sizeof(struct tm));
+        struct tm* converted = localtime(timer);
+        if (converted == M_NULLPTR)
+        {
+            return M_NULLPTR;
+        }
+        // do not use safe_memcpy because we have already validated nullptrs here
+        // It will also be better optimized in this fallback case and should
+        // minimize the chance that the internal localtime buffer is overwritten.
+        // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
+        memcpy(buf, converted, sizeof(struct tm));
+        return buf;
 #endif
     }
-    return buf;
 }
 
 // MINGW in msys2 is warning it does not know %e, so
