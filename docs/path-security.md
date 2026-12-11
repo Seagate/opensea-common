@@ -7,22 +7,38 @@ featured_image: ''
 categories: []
 tags: ['security', 'linux', 'configuration']
 ai_note: 'Created with AI assistance'
-summary: 'Administrator-controlled exceptions for exclusive diagnostic output.'
+summary: 'Linux path checks for exclusive binary diagnostic output.'
 post_date: '2026-10-22'
 ---
 
 ## Scope
 
-Linux diagnostic output created through `create_And_Open_Secure_Log_File`
-supports manually configured directory exceptions. No policy file is created
-by the library or installed automatically. Ordinary file opens, including
-exclusive opens through `secure_Open_File`, do not use these exceptions.
-Inputs, firmware, configuration data, append, overwrite, and deletion remain
-subject to their existing strict path checks.
+Only Linux output explicitly created with
+`create_And_Open_Secure_Binary_Device_Log_File` can automatically traverse
+qualifying shared ancestors or use manually configured directory rules.
+Callers must reserve this API for unparsed binary data retrieved from a
+device; a filename extension does not determine eligibility.
+The Linux-specific `os_Create_Exclusive_Secure_Log` backend has the same
+restriction if called directly.
+The generic `create_And_Open_Secure_Log_File` and ordinary `secure_Open_File`
+do not use these exceptions. JSON and CSV exports, inputs, firmware,
+configuration data, append, overwrite, and deletion remain subject to their
+existing strict checks. No policy file is created or installed automatically.
 
-The implementation creates only new files. It traverses canonical directory
-components using retained descriptors and `openat`, checks the opened objects
-using `fstat`, and creates the final basename atomically with
+The explicit device-log API is used for the audited ATA and SCSI log reads,
+ATA/SCSI/NVMe telemetry, NVMe log reads, and selected UDS and SM2 outputs.
+Other output remains strict until individually audited and opted in. Builds
+using an older common library lack this policy API and retain the older strict
+behavior for those callers.
+
+The binary-device-log implementation creates only new files. It resolves the
+parent using `realpath`, validates both the original source path and canonical
+directory components using retained descriptors and `openat`, and compares
+the resulting directory identities. Source symlinks must have trusted owners;
+their containing and target paths must pass the directory checks. Relative
+paths additionally bind the current-directory descriptor to its resolved
+identity. The implementation checks opened objects using `fstat` and creates
+the final basename atomically with
 `O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC`. The stream uses that descriptor;
 there is no second pathname open.
 
@@ -31,11 +47,32 @@ permissions. Group and other access are checked before returning the stream,
 including the effective Linux POSIX ACL mask. Existing files, hardlinks,
 symlinks, dangling symlinks, FIFOs, and directories are never opened as output.
 
+## Automatic shared-ancestor acceptance
+
+For binary device-log output, a group- or other-writable ancestor is
+automatically accepted if it is root-owned and has the sticky bit.
+The output directory itself must have a trusted owner and must not be
+group- or other-writable. Every other component, including source symlinks
+and their targets, must also pass its checks. An exact matching policy rule,
+if present, takes precedence over automatic acceptance.
+
+For example, a sudo caller's private `mktemp -d` directory below a root-owned
+sticky `/usr/tmp` can be used without creating a policy. A normal `0755`
+directory owned by the caller is also acceptable: group and other read or
+traverse access is allowed, but write access is not. Paths that do not meet
+these requirements are rejected; the utility does not change permissions.
+
+This acceptance depends on Linux filesystem sticky-directory, permission,
+ACL, and exclusive-creation semantics. Filesystem trust and the existing
+`SUDO_UID` limitation below still apply. It is not a guarantee against
+tampering by the trusted directory owner or later consumers of the log.
+
 ## System policy
 
 The only configuration location is `/etc/opensea/path-security.conf`.
 There is no per-user configuration or environment-selected location.
 
+The policy is optional; automatic acceptance does not require one.
 An administrator must deliberately create the directory and policy. The
 policy and every containing directory must be root-owned and must not permit
 group or other write. For example, a policy directory mode of `0755` and a
@@ -54,8 +91,10 @@ changes, but administrators remain trusted.
 
 ## Example configuration
 
-This example accepts a root-owned sticky shared ancestor. It does not
-change its permissions or create any directories.
+This example explicitly permits both forms of write access on a root-owned
+sticky shared ancestor. Such an ancestor is also automatically accepted
+without a matching rule. The example does not change permissions or create
+directories.
 
 ```ini
 [directory "/usr/tmp"]
@@ -64,9 +103,11 @@ allow_other_write = true
 require_sticky_bit = true
 ```
 
-All options default to false. A rule granting either write exception must
-explicitly set `require_sticky_bit=true`. Writable exceptions require both
-root ownership and the sticky bit on the matching directory.
+All options default to false. A matching rule controls which writable bits
+are accepted instead of the automatic default, so it can impose stricter
+limits on that specific ancestor. A rule granting either write exception must
+explicitly set `require_sticky_bit=true`. Writable ancestors still require
+both root ownership and the sticky bit.
 
 The customer's private child directory, for example
 `/usr/tmp/tmp.OEG2GTXllJ`, is still checked normally. The final output
@@ -88,13 +129,14 @@ embedded NULs, and invalid values are errors. Limits are 32 rules, 65536
 file bytes, directory names shorter than `OPENSEA_PATH_MAX`, and lines
 shorter than `OPENSEA_PATH_MAX + 64` bytes.
 
-There is no global bypass. A successful creation that actually uses an
-exception emits a warning to standard error identifying the policy and
-output path.
+There is no global bypass. A successful creation that uses a matching
+policy rule for a writable ancestor emits a warning to standard error
+identifying the policy and output path. Automatic acceptance without a
+matching rule does not emit that policy warning.
 
 ## Immutable root checks
 
-On Linux, both strict directory validation and policy-enabled output
+On Linux, both strict directory validation and binary device-log output
 require the opened `/` directory to have UID 0 and GID 0 ownership and no
 group/other write permission. Linux POSIX ACL write grants are bounded by
 the group mask reflected in those mode bits. This check is not subject to
@@ -120,6 +162,13 @@ to satisfy it.
   allowance is not a security boundary against that owner. Restricted
   sudoers deployments must consider whether privileged output creation is
   authorized for the specified destinations.
+- The sudo-caller UID is taken from `SUDO_UID` when running as root. This
+  environment value is not independently authenticated and is cached on
+  first use. Configure restricted sudoers rules and environment handling
+  so an untrusted caller cannot choose or preserve a misleading value.
+  Malformed or out-of-range values grant no additional owner trust.
+- A `0600` file created by root remains owned by root; it is not
+  automatically made readable by the sudo caller.
 - `allow_group_write` also accepts effective named-user/group POSIX ACL
   writers covered by the group ACL mask. It does not mean only the owning
   group can write. Other-write permission requires its separate option.
@@ -138,8 +187,8 @@ to satisfy it.
 
 `DISABLE_SECURE_FILE_PATH_CHECK` no longer disables directory checks.
 Meson's existing `directorysecurity` option is retained, but configuring
-it as disabled is an explicit error. Migrate eligible Linux diagnostic
-output workflows to the administrator-created policy.
+it as disabled is an explicit error. Eligible Linux binary output can use
+automatic acceptance, subject to the checks above.
 
 Policy support is Linux-only. Windows directory assessment is repaired as
 described below, but its existing automatic opening-path bypass remains.
@@ -224,7 +273,7 @@ the whole secure-file API satisfies every CERT rule.
 | FIO03-C / FIO21-C | Atomic exclusive creation instead of existence-check emulation or temporary-name generation. |
 | FIO05-C | Attributes and identity obtained from the opened file descriptor. |
 | FIO06-C | Restrictive creation permissions and post-create permission checks. |
-| FIO15-C | Strict private output leaf; explicit root-owned sticky shared-ancestor exceptions. |
+| FIO15-C | Strict non-writable output leaf; root-owned sticky shared ancestors may be accepted. |
 | FIO30-C | Constant format strings; paths are data arguments, not formats. |
 | FIO32-C | Policy must be regular; newly created output must be regular; existing special entries are rejected atomically. |
 | FIO42-C | Internal descriptors are closed on all exits. Callers own the returned stream and must check write/flush/close results. |
@@ -255,3 +304,9 @@ filesystem, not the host configuration. Without root they return Meson's
 skip code. They also verify consuming the same policy after dropping
 privileges. Run both tests before shipping; a skipped integration test
 does not validate the privileged workflows.
+
+The Linux static-build `opensea-operations` test `log-path-integration`
+exercises ATA and SCSI output through the actual file-creation code, plus
+ATA, SCSI, and FARM open-failure handling. It skips if `/tmp` is not a
+root-owned writable sticky directory or if a host policy may affect the
+result. A skipped test does not validate those integration paths.

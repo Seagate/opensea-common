@@ -27,6 +27,15 @@ static void require(bool condition, const char* message)
 
 static void test_parser(void)
 {
+    check(parse_sudo_uid("12345") == (uid_t)12345, "decimal sudo UID is accepted");
+    check(parse_sudo_uid("00012345") == (uid_t)12345, "leading zeroes do not change the decimal UID");
+    static const char* const invalid_uids[] = {
+        "", "-1", "+12345", " 12345", "12345x", "4294967296", "18446744073709551616",
+    };
+    for (size_t i = 0; i < sizeof(invalid_uids) / sizeof(invalid_uids[0]); ++i)
+    {
+        check(parse_sudo_uid(invalid_uids[i]) == ROOT_UID_VAL, "invalid sudo UID is not trusted");
+    }
     static const char* const rejected[] = {
         "[directory \"/\"]\n",
         "[directory \"//\"]\n",
@@ -104,11 +113,11 @@ static void test_parser(void)
     check(valid && used, "root-owned sticky group-writable ancestor is permitted");
     used  = false;
     valid = path_output_component_secure("/shared2", &attrs, false, policy, &used, &error);
-    check(!valid && !used, "textual prefixes do not match");
+    check(valid && !used && error == NULL, "unmatched sticky ancestor is accepted automatically");
     free(error);
     error = NULL;
     valid = path_output_component_secure("/shared/child", &attrs, false, policy, &used, &error);
-    check(!valid, "rules do not inherit into children");
+    check(valid && !used && error == NULL, "parent policy rules do not apply to child components");
     free(error);
     error = NULL;
     valid = path_output_component_secure("/shared", &attrs, true, policy, &used, &error);
@@ -120,9 +129,23 @@ static void test_parser(void)
     check(!valid, "group permission does not grant other write");
     free(error);
     error         = NULL;
+    valid         = path_output_component_secure("/shared2", &attrs, false, policy, &used, &error);
+    check(valid && !used && error == NULL, "unmatched group- and other-writable sticky ancestor is automatic");
+    free(error);
+    error = NULL;
+    attrs.st_uid = 12346;
+    valid        = path_output_component_secure("/shared2", &attrs, false, policy, &used, &error);
+    check(!valid && error != NULL, "automatic writable ancestor must be root-owned");
+    free(error);
+    error         = NULL;
+    attrs.st_uid  = 0;
     attrs.st_mode = S_IFDIR | 0770;
     valid         = path_output_component_secure("/shared", &attrs, false, policy, &used, &error);
     check(!valid, "sticky bit is mandatory for writable exceptions");
+    free(error);
+    error = NULL;
+    valid = path_output_component_secure("/shared2", &attrs, false, policy, &used, &error);
+    check(!valid && error != NULL, "automatic writable ancestor requires the sticky bit");
     free(error);
     free(policy);
 
@@ -177,8 +200,9 @@ static void expect_output(const char* path, bool success, eSecureFileError expec
     if (success)
     {
         struct stat attrs;
-        check(info->file != NULL && fstat(info->fileno, &attrs) == 0 && (attrs.st_mode & (S_IRWXG | S_IRWXO)) == 0,
-              "new output denies all group and other access");
+        check(info->file != NULL && fstat(info->fileno, &attrs) == 0 && attrs.st_uid == geteuid() &&
+                  (attrs.st_mode & (S_IRWXG | S_IRWXO)) == 0,
+              "new output is owned by the creator and denies group and other access");
         check((fcntl(info->fileno, F_GETFD) & FD_CLOEXEC) != 0, "output descriptor is close-on-exec");
         require(fputs("diagnostic data", info->file) >= 0, "write diagnostic output");
         require(fclose(info->file) == 0, "close diagnostic output");
@@ -198,26 +222,126 @@ static void test_isolated_filesystem(void)
     require(mkdir("/safe", 0700) == 0, "create private output directory");
     require(mkdir("/shared", 0700) == 0 && chmod("/shared", 01777) == 0, "create shared sticky ancestor");
     require(mkdir("/shared/private", 0700) == 0, "create private child");
+    require(setenv("SUDO_UID", "12345", 1) == 0, "model existing sudo-user ownership allowance");
     expect_output("/safe/default.log", true, SEC_FILE_SUCCESS);
-    expect_output("/shared/private/default.log", false, SEC_FILE_INSECURE_PATH);
-
-    write_policy("[directory \"/shared\"]\nallow_group_write=true\n"
-                 "allow_other_write=true\nrequire_sticky_bit=true\n");
+    expect_output("/shared/private/default.log", true, SEC_FILE_SUCCESS);
+    expect_output("/shared/direct-default.log", false, SEC_FILE_INSECURE_PATH);
     char random_directory[] = "/shared/tmp.XXXXXX";
     require(mkdtemp(random_directory) != NULL, "create randomly named customer output directory");
+    require(chown(random_directory, 12345, 12345) == 0, "model sudo user's private output directory");
     char random_output[sizeof(random_directory) + 16];
     require(snprintf(random_output, sizeof(random_output), "%s/output.log", random_directory) > 0,
             "construct random output path");
     expect_output(random_output, true, SEC_FILE_SUCCESS);
     require(unlink(random_output) == 0 && rmdir(random_directory) == 0, "remove random temporary output");
+
+    require(mkdir("/home", 0755) == 0 && mkdir("/home/customer", 0755) == 0 &&
+                mkdir("/home/customer/logs", 0755) == 0 && chown("/home/customer", 12345, 12345) == 0 &&
+                chown("/home/customer/logs", 12345, 12345) == 0 && chmod("/home/customer", 0755) == 0 &&
+                chmod("/home/customer/logs", 0755) == 0,
+            "create sudo user's ordinary home output directory");
+    expect_output("/home/customer/logs/home.log", true, SEC_FILE_SUCCESS);
+    require(chmod("/shared", 01770) == 0, "make shared ancestor group-writable only");
+    expect_output("/shared/private/group-only.log", true, SEC_FILE_SUCCESS);
+    require(chmod("/shared", 0777) == 0, "remove shared ancestor sticky bit");
+    expect_output("/shared/private/no-sticky-default.log", false, SEC_FILE_INSECURE_PATH);
+    require(chown("/shared", 12346, 12346) == 0 && chmod("/shared", 01777) == 0,
+            "make sticky ancestor untrusted");
+    expect_output("/shared/private/untrusted-owner.log", false, SEC_FILE_INSECURE_PATH);
+    require(chown("/shared", 0, 0) == 0 && chmod("/shared", 01777) == 0, "restore shared ancestor");
+    set_test_acl("/shared", "system.posix_acl_access");
+    expect_output("/shared/private/shared-acl.log", true, SEC_FILE_SUCCESS);
+    require(removexattr("/shared", "system.posix_acl_access") == 0 && chmod("/shared", 01777) == 0,
+            "restore shared ancestor ACL");
+    require(chmod("/shared/private", 01777) == 0, "make output directory shared and sticky");
+    expect_output("/shared/private/shared-leaf.log", false, SEC_FILE_INSECURE_PATH);
+    require(chmod("/shared/private", 0700) == 0, "restore private output directory");
+    set_test_acl("/shared/private", "system.posix_acl_access");
+    expect_output("/shared/private/writable-acl.log", false, SEC_FILE_INSECURE_PATH);
+    require(removexattr("/shared/private", "system.posix_acl_access") == 0 &&
+                chmod("/shared/private", 0700) == 0,
+            "remove output directory ACL");
+    require(symlink("/safe", "/shared/untrusted-link") == 0 &&
+                lchown("/shared/untrusted-link", 12346, 12346) == 0,
+            "create untrusted symlink beneath sticky ancestor");
+    expect_output("/shared/untrusted-link/untrusted.log", false, SEC_FILE_INSECURE_PATH);
+    require(symlink("/safe", "/shared/trusted-link") == 0, "create trusted symlink beneath sticky ancestor");
+    expect_output("/shared/trusted-link/trusted.log", true, SEC_FILE_SUCCESS);
+    require(chdir("/shared/private") == 0, "enter private directory below sticky ancestor");
+    expect_output("./relative-default.log", true, SEC_FILE_SUCCESS);
+    require(chdir("/") == 0, "restore isolated root current directory");
+    require(mkdir("/shared/ordinary", 0700) == 0 && chown("/shared/ordinary", 12345, 12345) == 0,
+            "create unprivileged user's output directory");
+    fflush(NULL);
+    pid_t ordinary_before_policy = fork();
+    require(ordinary_before_policy >= 0, "fork unprivileged automatic-policy consumer");
+    if (ordinary_before_policy == 0)
+    {
+        require(setgroups(0, NULL) == 0 && setgid(12345) == 0 && setuid(12345) == 0, "drop privileges");
+        int before = failed_tests;
+        expect_output("/shared/ordinary/unprivileged.log", true, SEC_FILE_SUCCESS);
+        fflush(NULL);
+        _exit(failed_tests == before ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    int ordinary_status = 0;
+    require(waitpid(ordinary_before_policy, &ordinary_status, 0) == ordinary_before_policy,
+            "wait for unprivileged automatic-policy consumer");
+    check(WIFEXITED(ordinary_status) && WEXITSTATUS(ordinary_status) == 0,
+          "unprivileged user can use automatic sticky acceptance");
+    require(unlink("/shared/ordinary/unprivileged.log") == 0 && rmdir("/shared/ordinary") == 0,
+            "remove unprivileged test directory");
+
+    secureFileInfo* generated = NULL;
+    eReturnValues generated_result = create_And_Open_Secure_Log_File(
+        "config", 6, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "json", 4);
+    require(generated_result == INSECURE_PATH && generated != NULL && generated->file == NULL,
+            "automatic binary acceptance does not apply to JSON output");
+    free_Secure_File_Info(&generated);
+    generated_result = create_And_Open_Secure_Binary_Device_Log_File(
+        "auto", 4, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "bin", 3);
+    require(generated_result == SUCCESS && generated != NULL && generated->isValid,
+            "binary device-log helper accepts the sticky ancestor without policy");
+    require(fclose(generated->file) == 0, "close automatically accepted device log");
+    generated->file = NULL;
+    free_Secure_File_Info(&generated);
+    write_policy("[directory \"/shared\"]\nallow_group_write=true\nrequire_sticky_bit=true\n");
+    expect_output("/shared/private/explicit-policy-reject.log", false, SEC_FILE_INSECURE_PATH);
+
+    write_policy("[directory \"/shared\"]\nallow_group_write=true\n"
+                 "allow_other_write=true\nrequire_sticky_bit=true\n");
+    require(symlink("/safe", "/safe-alias") == 0, "create trusted absolute source alias");
+    expect_output("/safe-alias/absolute.log", true, SEC_FILE_SUCCESS);
+    require(symlink("../safe", "/safe/relative-alias") == 0, "create trusted relative source alias");
+    expect_output("/safe/relative-alias/relative.log", true, SEC_FILE_SUCCESS);
+    expect_output("/safe/../safe/dot-components.log", true, SEC_FILE_SUCCESS);
+    require(symlink("loop-b", "/safe/loop-a") == 0 && symlink("loop-a", "/safe/loop-b") == 0,
+            "create source symlink loop");
+    expect_output("/safe/loop-a/loop.log", false, SEC_FILE_INSECURE_PATH);
+    require(mkdir("/unsafe", 0777) == 0 && chmod("/unsafe", 0777) == 0, "create unsafe source directory");
+    require(symlink("/safe", "/unsafe/link") == 0, "create alias beneath unsafe source directory");
+    expect_output("/unsafe/link/unsafe.log", false, SEC_FILE_INSECURE_PATH);
+    require(symlink("/unsafe/../safe", "/unsafe-target") == 0, "create alias with unsafe target traversal");
+    expect_output("/unsafe-target/unsafe-target.log", false, SEC_FILE_INSECURE_PATH);
+    require(chdir("/safe") == 0, "enter safe current directory");
+    expect_output("./current.log", true, SEC_FILE_SUCCESS);
+    require(chdir("/") == 0, "restore isolated root current directory");
     mode_t savedmask = umask(0);
     expect_output("/shared/private/output.log", true, SEC_FILE_SUCCESS);
     umask(savedmask);
     expect_output("/shared/private/output.log", false, SEC_FILE_FILE_ALREADY_EXISTS);
     expect_output("/shared/direct.log", false, SEC_FILE_INSECURE_PATH);
-    secureFileInfo* generated = NULL;
-    eReturnValues   generated_result =
-        create_And_Open_Secure_Log_File("disk", 4, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "log", 3);
+    generated_result = create_And_Open_Secure_Log_File(
+        "strict", 6, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "bin", 3);
+    require(generated_result == INSECURE_PATH && generated != NULL && generated->file == NULL,
+            "generic log helper cannot use the output policy even with a binary extension");
+    free_Secure_File_Info(&generated);
+    generated_result = create_And_Open_Secure_Log_File(
+        "config", 6, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "json", 4);
+    require(generated_result == INSECURE_PATH && generated != NULL && generated->file == NULL,
+            "JSON output cannot use the device-log policy");
+    free_Secure_File_Info(&generated);
+    generated_result = create_And_Open_Secure_Binary_Device_Log_File(
+        "disk", 4, &generated, NAMING_BYUSER, "/shared/private", 15, NULL, 0, "log", 3);
     require(generated_result == SUCCESS && generated != NULL && generated->isValid,
             "log helper uses the descriptor-bound policy path");
     require(fclose(generated->file) == 0, "close generated log");
@@ -265,6 +389,7 @@ static void test_isolated_filesystem(void)
 
     require(chmod("/etc/opensea/path-security.conf", 0666) == 0, "make policy unsafe");
     expect_output("/safe/insecure-policy.log", false, SEC_FILE_INSECURE_PATH);
+    expect_output("/shared/private/insecure-policy.log", false, SEC_FILE_INSECURE_PATH);
     require(chmod("/etc/opensea/path-security.conf", 0644) == 0, "restore policy");
     require(chown("/etc/opensea/path-security.conf", 12345, 12345) == 0, "make policy user-owned");
     expect_output("/safe/user-policy.log", false, SEC_FILE_INSECURE_PATH);
@@ -301,11 +426,22 @@ static void test_isolated_filesystem(void)
     require(rootfd >= 0, "open isolated root");
     char* error = NULL;
     require(path_policy_load(rootfd, policy, &error), "load descriptor binding policy");
+    bool loopUsed = false;
+    int loopfd = path_source_parent(rootfd, "/safe/loop-a", policy, &loopUsed, &error);
+    check(loopfd < 0 && error != NULL, "source traversal rejects a symlink loop");
+    if (loopfd >= 0)
+    {
+        close(loopfd);
+    }
+    free(error);
+    error = NULL;
+    policy->count = 0;
     require(chown("/shared/private", 12345, 12345) == 0, "give sudo caller ownership of private child");
     require(setenv("SUDO_UID", "12345", 1) == 0, "model existing sudo-user ownership allowance");
     bool used     = false;
-    int  parentfd = path_output_parent(rootfd, "/shared/private", policy, &used, &error);
+    int  parentfd = path_source_parent(rootfd, "/shared/private", policy, &used, &error);
     require(parentfd >= 0, "bind output directory before substitution");
+    check(!used, "descriptor binding uses automatic sticky acceptance");
     pid_t attacker = fork();
     require(attacker >= 0, "fork unrelated local user");
     if (attacker == 0)
@@ -378,8 +514,27 @@ static void test_isolated_filesystem(void)
 
     static const char* const files[] = {
         "/safe/default.log",
+        "/safe/absolute.log",
+        "/safe/relative.log",
+        "/safe/trusted.log",
+        "/safe/current.log",
+        "/safe/dot-components.log",
+        "/safe/loop-a",
+        "/safe/loop-b",
+        "/safe/relative-alias",
+        "/safe-alias",
+        "/unsafe/link",
+        "/unsafe-target",
+        "/shared/untrusted-link",
+        "/shared/trusted-link",
         "/safe/unprivileged.log",
         "/shared/private/output.log",
+        "/shared/private/default.log",
+        "/shared/private/auto.bin",
+        "/shared/private/group-only.log",
+        "/shared/private/shared-acl.log",
+        "/shared/private/relative-default.log",
+        "/home/customer/logs/home.log",
         "/shared/private/link.log",
         "/shared/private/dangling.log",
         "/shared/private/hard.log",
@@ -393,7 +548,8 @@ static void test_isolated_filesystem(void)
     {
         require(unlink(files[i]) == 0, "remove isolated test file");
     }
-    require(rmdir("/shared/private") == 0 && rmdir("/shared") == 0 && rmdir("/safe") == 0 &&
+    require(rmdir("/home/customer/logs") == 0 && rmdir("/home/customer") == 0 && rmdir("/home") == 0 &&
+                rmdir("/unsafe") == 0 && rmdir("/shared/private") == 0 && rmdir("/shared") == 0 && rmdir("/safe") == 0 &&
                 rmdir("/etc/opensea") == 0 && rmdir("/etc") == 0,
             "remove isolated test directories");
 }

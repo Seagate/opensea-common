@@ -143,9 +143,35 @@ M_NODISCARD fileUniqueIDInfo* os_Get_File_Unique_Identifying_Information(FILE* M
     return uniqueID;
 }
 
-// This function reads the environment variable SUDO_UID to determine
-// if the user used "sudo" to execute the program
-// on error, uid returned will be zero
+static uid_t parse_sudo_uid(const char* uidstr)
+{
+    if (uidstr == M_NULLPTR || *uidstr == '\0')
+    {
+        return ROOT_UID_VAL;
+    }
+    for (const char* digit = uidstr; *digit != '\0'; ++digit)
+    {
+        if (*digit < '0' || *digit > '9')
+        {
+            return ROOT_UID_VAL;
+        }
+    }
+
+    unsigned long value = 0UL;
+    if (safe_strtoul(&value, uidstr, M_NULLPTR, BASE_10_DECIMAL) != 0)
+    {
+        return ROOT_UID_VAL;
+    }
+    uid_t parsed = M_STATIC_CAST(uid_t, value);
+    if (parsed == ROOT_UID_VAL || parsed == M_STATIC_CAST(uid_t, -1) ||
+        M_STATIC_CAST(unsigned long, parsed) != value)
+    {
+        return ROOT_UID_VAL;
+    }
+    return parsed;
+}
+
+// SUDO_UID is a deployment trust assumption, not authenticated identity.
 static uid_t get_sudo_uid(void)
 {
     static uid_t sudouid    = ROOT_UID_VAL;
@@ -155,11 +181,7 @@ static uid_t get_sudo_uid(void)
         char* uidstr = M_NULLPTR;
         if (get_Environment_Variable("SUDO_UID", &uidstr) == ENV_VAR_SUCCESS && uidstr != M_NULLPTR)
         {
-            unsigned long temp = 0UL;
-            if (0 == safe_strtoul(&temp, uidstr, M_NULLPTR, BASE_10_DECIMAL))
-            {
-                sudouid = M_STATIC_CAST(uid_t, temp);
-            }
+            sudouid = parse_sudo_uid(uidstr);
         }
         safe_free(&uidstr);
         gotsudouid = true;
@@ -456,8 +478,8 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
                         set_dir_security_output_error_message(
                             outputError,
                             "Error: Directory (%s) owned by someone other than user or root. Owner: %u Current User: "
-                            "%u. Recommended action: \"chown %u:%u %s\"\n",
-                            dirs[i], buf.st_uid, sudouid, sudouid, sudouid, dirs[i]);
+                            "%u. Use a secure directory or consult your administrator.\n",
+                            dirs[i], buf.st_uid, sudouid);
                         break;
                     }
                 }
@@ -468,8 +490,8 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
                     set_dir_security_output_error_message(
                         outputError,
                         "Error: Directory (%s) owned by someone other than user or root. Owner: %u Current User: %u. "
-                        "Recommended action: \"chown %u:%u %s\"\n",
-                        dirs[i], buf.st_uid, my_uid, my_uid, my_uid, dirs[i]);
+                        "Use a secure directory or consult your administrator.\n",
+                        dirs[i], buf.st_uid, my_uid);
                     break;
                 }
             }
@@ -480,8 +502,8 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
                 set_dir_security_output_error_message(
                     outputError,
                     "Error: Directory (%s) owned by someone other than user or root. Owner: %u Current User: %u. "
-                    "Recommended action: \"chown %u:%u %s\"\n",
-                    dirs[i], buf.st_uid, my_uid, my_uid, my_uid, dirs[i]);
+                    "Use a secure directory or consult your administrator.\n",
+                    dirs[i], buf.st_uid, my_uid);
                 break;
             }
         }
@@ -495,17 +517,17 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
             {
                 set_dir_security_output_error_message(
                     outputError,
-                    "Error: Directory (%s) writable by group. Disable write permissions for groups. Recommended "
-                    "action: \"chmod u=rwx,g=rx,o=rx %s\"\n",
-                    dirs[i], dirs[i]);
+                    "Error: Directory (%s) writable by group. Use a secure directory or consult your administrator. "
+                    "Do not change permissions on shared system directories.\n",
+                    dirs[i]);
             }
             else
             {
                 set_dir_security_output_error_message(
                     outputError,
-                    "Error: Directory (%s) writable by others. Disable write permissions for others. Recommended "
-                    "action: \"chmod u=rwx,g=rx,o=rx %s\"\n",
-                    dirs[i], dirs[i]);
+                    "Error: Directory (%s) writable by others. Use a secure directory or consult your administrator. "
+                    "Do not change permissions on shared system directories.\n",
+                    dirs[i]);
             }
             break;
         }
@@ -810,6 +832,11 @@ static bool path_policy_load(int rootfd, pathOutputPolicy* policy, char** error)
     return path_policy_error(error, "incomplete policy traversal");
 }
 
+static bool path_output_owner_trusted(uid_t owner)
+{
+    return owner == ROOT_UID_VAL || owner == geteuid() || (geteuid() == ROOT_UID_VAL && owner == get_sudo_uid());
+}
+
 static bool path_output_component_secure(const char*             path,
                                          const struct stat*      attrs,
                                          bool                    leaf,
@@ -817,8 +844,7 @@ static bool path_output_component_secure(const char*             path,
                                          bool*                   exceptionUsed,
                                          char**                  error)
 {
-    if (!S_ISDIR(attrs->st_mode) ||
-        (attrs->st_uid != 0 && attrs->st_uid != geteuid() && !(geteuid() == 0 && attrs->st_uid == get_sudo_uid())))
+    if (!S_ISDIR(attrs->st_mode) || !path_output_owner_trusted(attrs->st_uid))
     {
         return path_policy_error(error, "output directory has an untrusted owner or type");
     }
@@ -840,15 +866,212 @@ static bool path_output_component_secure(const char*             path,
     {
         return true;
     }
-    // Exceptions admit shared ancestors, never a shared output directory.
-    if (leaf || rule == M_NULLPTR || attrs->st_uid != 0 || (attrs->st_mode & S_ISVTX) == 0 ||
-        ((writable & S_IWGRP) != 0 && !rule->allowGroupWrite) || ((writable & S_IWOTH) != 0 && !rule->allowOtherWrite))
+    if (leaf || attrs->st_uid != 0 || (attrs->st_mode & S_ISVTX) == 0 ||
+        (rule != M_NULLPTR && (((writable & S_IWGRP) != 0 && !rule->allowGroupWrite) ||
+                              ((writable & S_IWOTH) != 0 && !rule->allowOtherWrite))))
     {
         set_dir_security_output_error_message(error, "Insecure output directory component: %s\n", path);
         return false;
     }
-    *exceptionUsed = true;
+    if (rule != M_NULLPTR)
+    {
+        *exceptionUsed = true;
+    }
     return true;
+}
+
+typedef struct sPathSourceFrame
+{
+    int    fd;
+    size_t prefixLength;
+} pathSourceFrame;
+
+typedef struct sPathSourceWalk
+{
+    pathSourceFrame*        frames;
+    size_t                  count;
+    unsigned int            links;
+    char                    prefix[OPENSEA_PATH_MAX];
+    const pathOutputPolicy* policy;
+    bool*                   exceptionUsed;
+    char**                  error;
+} pathSourceWalk;
+
+static void path_source_pop(pathSourceWalk* walk)
+{
+    close(walk->frames[--walk->count].fd);
+    walk->prefix[walk->frames[walk->count - 1].prefixLength] = '\0';
+}
+
+static bool path_source_consume(pathSourceWalk* walk, const char* path)
+{
+    char pending[OPENSEA_PATH_MAX] = {0};
+    if (strlen(path) >= sizeof(pending) || safe_strcpy(pending, sizeof(pending), path) != 0)
+    {
+        return path_policy_error(walk->error, "source path is too long");
+    }
+    if (pending[0] == '/')
+    {
+        while (walk->count > 1)
+        {
+            path_source_pop(walk);
+        }
+    }
+    while (pending[0] != '\0')
+    {
+        size_t start = 0;
+        while (pending[start] == '/')
+        {
+            ++start;
+        }
+        if (pending[start] == '\0')
+        {
+            break;
+        }
+        size_t end = start;
+        while (pending[end] != '\0' && pending[end] != '/')
+        {
+            ++end;
+        }
+        char component[OPENSEA_PATH_MAX];
+        size_t length = end - start;
+        memcpy(component, pending + start, length);
+        component[length] = '\0';
+        memmove(pending, pending + end, strlen(pending + end) + 1);
+        if (strcmp(component, ".") == 0)
+        {
+            continue;
+        }
+        if (strcmp(component, "..") == 0)
+        {
+            if (walk->count > 1)
+            {
+                path_source_pop(walk);
+            }
+            continue;
+        }
+        int fd = openat(walk->frames[walk->count - 1].fd, component, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+        struct stat attrs;
+        if (fd < 0 || fstat(fd, &attrs) != 0)
+        {
+            if (fd >= 0)
+            {
+                close(fd);
+            }
+            return path_policy_error(walk->error, "cannot inspect source path component");
+        }
+        if (S_ISLNK(attrs.st_mode))
+        {
+            if (!path_output_owner_trusted(attrs.st_uid) || ++walk->links > 40)
+            {
+                close(fd);
+                return path_policy_error(walk->error, "untrusted source symlink owner or too many symlinks");
+            }
+            char target[OPENSEA_PATH_MAX];
+            ssize_t targetLength = readlinkat(fd, "", target, sizeof(target) - 1);
+            close(fd);
+            if (targetLength <= 0 || M_STATIC_CAST(size_t, targetLength) >= sizeof(target) - 1)
+            {
+                return path_policy_error(walk->error, "cannot read complete source symlink");
+            }
+            target[targetLength] = '\0';
+            size_t remaining = strlen(pending);
+            if (M_STATIC_CAST(size_t, targetLength) + remaining >= sizeof(pending))
+            {
+                return path_policy_error(walk->error, "resolved source path is too long");
+            }
+            memmove(pending + targetLength, pending, remaining + 1);
+            memcpy(pending, target, M_STATIC_CAST(size_t, targetLength));
+            if (target[0] == '/')
+            {
+                while (walk->count > 1)
+                {
+                    path_source_pop(walk);
+                }
+            }
+            continue;
+        }
+        if (walk->count >= OPENSEA_PATH_MAX || strlen(walk->prefix) + 1 + length >= sizeof(walk->prefix) ||
+            safe_strcat(walk->prefix, sizeof(walk->prefix), "/") != 0 ||
+            safe_strcat(walk->prefix, sizeof(walk->prefix), component) != 0 ||
+            !path_output_component_secure(walk->prefix, &attrs, false, walk->policy, walk->exceptionUsed, walk->error))
+        {
+            close(fd);
+            if (walk->error != M_NULLPTR && *walk->error == M_NULLPTR)
+            {
+                path_policy_error(walk->error, "cannot validate source directory");
+            }
+            return false;
+        }
+        walk->frames[walk->count].fd           = fd;
+        walk->frames[walk->count].prefixLength = strlen(walk->prefix);
+        ++walk->count;
+    }
+    return true;
+}
+
+static int path_source_parent(int                     rootfd,
+                              const char*             path,
+                              const pathOutputPolicy* policy,
+                              bool*                   exceptionUsed,
+                              char**                  error)
+{
+    pathSourceWalk walk = {0};
+    walk.policy         = policy;
+    walk.exceptionUsed  = exceptionUsed;
+    walk.error          = error;
+    walk.frames         = M_REINTERPRET_CAST(pathSourceFrame*, safe_calloc(OPENSEA_PATH_MAX, sizeof(*walk.frames)));
+    if (walk.frames == M_NULLPTR)
+    {
+        path_policy_error(error, "cannot allocate source traversal state");
+        return -1;
+    }
+    walk.frames[0].fd = fcntl(rootfd, F_DUPFD_CLOEXEC, 0);
+    if (walk.frames[0].fd < 0)
+    {
+        safe_free_core(M_REINTERPRET_CAST(void**, &walk.frames));
+        path_policy_error(error, "cannot duplicate source root descriptor");
+        return -1;
+    }
+    walk.count = 1;
+    bool valid = true;
+    if (path[0] != '/')
+    {
+        int cwd = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
+        char* cwdPath = getcwd(M_NULLPTR, 0);
+        struct stat expected;
+        struct stat actual;
+        if (cwd < 0 || cwdPath == M_NULLPTR || !path_source_consume(&walk, cwdPath) ||
+            fstat(cwd, &expected) != 0 || fstat(walk.frames[walk.count - 1].fd, &actual) != 0 ||
+            expected.st_dev != actual.st_dev || expected.st_ino != actual.st_ino)
+        {
+            if (error != M_NULLPTR && *error == M_NULLPTR)
+            {
+                path_policy_error(error, "cannot securely bind current directory");
+            }
+            valid = false;
+        }
+        if (cwd >= 0)
+        {
+            close(cwd);
+        }
+        safe_free(&cwdPath);
+    }
+    if (valid)
+    {
+        valid = path_source_consume(&walk, path);
+    }
+    int result = valid ? fcntl(walk.frames[walk.count - 1].fd, F_DUPFD_CLOEXEC, 0) : -1;
+    if (valid && result < 0)
+    {
+        path_policy_error(error, "cannot retain validated source directory");
+    }
+    while (walk.count > 0)
+    {
+        close(walk.frames[--walk.count].fd);
+    }
+    safe_free_core(M_REINTERPRET_CAST(void**, &walk.frames));
+    return result;
 }
 
 static int path_output_parent(int                     rootfd,
@@ -922,6 +1145,7 @@ secureFileInfo* os_Create_Exclusive_Secure_Log(const char* filename)
     char**            error    = M_CONST_CAST(char**, &info->errorString);
     int               rootfd   = -1;
     int               parentfd = -1;
+    int               sourcefd = -1;
     int               fd       = -1;
     pathOutputPolicy* policy   = M_NULLPTR;
     char              parent[OPENSEA_PATH_MAX];
@@ -980,6 +1204,21 @@ secureFileInfo* os_Create_Exclusive_Secure_Log(const char* filename)
     {
         goto cleanup;
     }
+    sourcefd = path_source_parent(rootfd, parent, policy, &exceptionUsed, error);
+    struct stat sourceattrs;
+    struct stat canonicalattrs;
+    if (sourcefd < 0 || fstat(sourcefd, &sourceattrs) != 0 || fstat(parentfd, &canonicalattrs) != 0 ||
+        sourceattrs.st_dev != canonicalattrs.st_dev || sourceattrs.st_ino != canonicalattrs.st_ino)
+    {
+        if (*error == M_NULLPTR)
+        {
+            path_policy_error(error, "source and canonical output directories differ");
+        }
+        goto cleanup;
+    }
+    close(parentfd);
+    parentfd = sourcefd;
+    sourcefd = -1;
     if (safe_strcpy(fullpath, OPENSEA_PATH_MAX, canonical) != 0 ||
         (strcmp(canonical, "/") != 0 && safe_strcat(fullpath, OPENSEA_PATH_MAX, "/") != 0) ||
         safe_strcat(fullpath, OPENSEA_PATH_MAX, basename) != 0)
@@ -1038,6 +1277,10 @@ cleanup:
     if (parentfd >= 0)
     {
         close(parentfd);
+    }
+    if (sourcefd >= 0)
+    {
+        close(sourcefd);
     }
     if (rootfd >= 0)
     {

@@ -432,7 +432,8 @@ extern "C"
     } secureFileInfo;
 
 #if defined(__linux__) && !defined(UEFI_C_SOURCE)
-    //! \brief Creates new diagnostic output using descriptor-bound traversal and system policy.
+    //! \brief Creates new binary device-log output using descriptor-bound traversal and system policy.
+    //! \note Only use for unparsed binary data retrieved from a device.
     //! \note Existing files are never opened. Exceptions do not apply to secure_Open_File or deletion.
     //! \return File information, including an error on failure; free with free_Secure_File_Info().
     M_NODISCARD secureFileInfo* M_NULLABLE os_Create_Exclusive_Secure_Log(const char* filename);
@@ -919,6 +920,20 @@ extern "C"
                                                   size_t                                logNameLen,
                                                   const char* M_NULLABLE                logExt,
                                                   size_t                                logExtLen);
+
+    // Explicitly opt in only for unparsed binary data retrieved from a device.
+#define OPENSEA_BINARY_DEVICE_LOG_POLICY_API 1
+    M_PARAM_RO_SIZE(1, 2)
+    M_NONNULL_IF_NONZERO_PARAM(5, 6)
+    M_PARAM_RO_SIZE(5, 6)
+    M_NONNULL_IF_NONZERO_PARAM(7, 8)
+    M_PARAM_RO_SIZE(7, 8)
+    M_NONNULL_IF_NONZERO_PARAM(9, 10)
+    M_PARAM_RO_SIZE(9, 10)
+    eReturnValues create_And_Open_Secure_Binary_Device_Log_File(
+        const char* M_NONNULL deviceIdentifier, size_t deviceIDLen, secureFileInfo* M_NONNULL* M_NULLABLE file,
+        eLogFileNamingConvention logFileNamingConvention, const char* M_NULLABLE logPath, size_t logPathLen,
+        const char* M_NULLABLE logName, size_t logNameLen, const char* M_NULLABLE logExt, size_t logExtLen);
 
 #if defined(__cplusplus)
 }

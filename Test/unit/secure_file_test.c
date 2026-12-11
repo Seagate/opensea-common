@@ -4,6 +4,7 @@
 #include "memory_safety.h"
 #include <sys/stat.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(__linux__)
 static void test_compare_File_Unique_ID(void) {
@@ -102,6 +103,16 @@ static void test_os_Is_Directory_Secure(void) {
 
     TEST_ASSERT(!os_Is_Directory_Secure(abs_bad, &error), "Directory should not be secure");
     TEST_ASSERT(error != NULL, "Error message should be set for insecure directory");
+    TEST_ASSERT(error != NULL && strstr(error, "writable by group") != NULL &&
+                strstr(error, "shared system directories") != NULL,
+                "Group-writable directory error should warn about shared directory permissions");
+    free(error);
+    error = NULL;
+    TEST_ASSERT(chmod("insecure_dir", 0707) == 0, "Should set other-writable directory permissions");
+    TEST_ASSERT(!os_Is_Directory_Secure(abs_bad, &error), "Directory writable by others should not be secure");
+    TEST_ASSERT(error != NULL && strstr(error, "writable by others") != NULL &&
+                strstr(error, "shared system directories") != NULL,
+                "Other-writable directory error should warn about shared directory permissions");
     free(abs_bad);
     free(error);
 

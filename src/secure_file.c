@@ -1881,7 +1881,7 @@ M_NONNULL_IF_NONZERO_PARAM(7, 8)
 M_PARAM_RO_SIZE(7, 8)
 M_NONNULL_IF_NONZERO_PARAM(9, 10)
 M_PARAM_RO_SIZE(9, 10)
-eReturnValues create_And_Open_Secure_Log_File(const char* M_NONNULL                 deviceIdentifier,
+static eReturnValues create_secure_log_file(const char* M_NONNULL                 deviceIdentifier,
                                               size_t                                deviceIDLen,
                                               secureFileInfo* M_NONNULL* M_NULLABLE file,
                                               eLogFileNamingConvention              logFileNamingConvention,
@@ -1890,7 +1890,8 @@ eReturnValues create_And_Open_Secure_Log_File(const char* M_NONNULL             
                                               const char* M_NULLABLE                logName,
                                               size_t                                logNameLen,
                                               const char* M_NULLABLE                logExt,
-                                              size_t                                logExtLen)
+                                              size_t                                logExtLen,
+                                              bool                                  binaryDeviceLog)
 {
 
     // NOTE: This function does not return the name used as that is part of the
@@ -1913,8 +1914,10 @@ eReturnValues create_And_Open_Secure_Log_File(const char* M_NONNULL             
     // for us. NOTE: Always opened with X for exclusive so as not to overwrite
     // an existing file)
 #if defined(__linux__) && !defined(UEFI_C_SOURCE)
-    *file = os_Create_Exclusive_Secure_Log(logGeneratedName);
+    *file = binaryDeviceLog ? os_Create_Exclusive_Secure_Log(logGeneratedName)
+                            : secure_Open_File(logGeneratedName, "wxb", M_NULLPTR, M_NULLPTR, M_NULLPTR);
 #else
+    M_USE_UNUSED(binaryDeviceLog);
     *file = secure_Open_File(logGeneratedName, "wxb", M_NULLPTR, M_NULLPTR, M_NULLPTR);
 #endif
     // Step 4: return error code depending on what happened from attempting to
@@ -1935,4 +1938,22 @@ eReturnValues create_And_Open_Secure_Log_File(const char* M_NONNULL             
     }
     safe_free(&logGeneratedName);
     return result;
+}
+
+eReturnValues create_And_Open_Secure_Log_File(
+    const char* M_NONNULL deviceIdentifier, size_t deviceIDLen, secureFileInfo* M_NONNULL* M_NULLABLE file,
+    eLogFileNamingConvention logFileNamingConvention, const char* M_NULLABLE logPath, size_t logPathLen,
+    const char* M_NULLABLE logName, size_t logNameLen, const char* M_NULLABLE logExt, size_t logExtLen)
+{
+    return create_secure_log_file(deviceIdentifier, deviceIDLen, file, logFileNamingConvention, logPath, logPathLen,
+                                  logName, logNameLen, logExt, logExtLen, false);
+}
+
+eReturnValues create_And_Open_Secure_Binary_Device_Log_File(
+    const char* M_NONNULL deviceIdentifier, size_t deviceIDLen, secureFileInfo* M_NONNULL* M_NULLABLE file,
+    eLogFileNamingConvention logFileNamingConvention, const char* M_NULLABLE logPath, size_t logPathLen,
+    const char* M_NULLABLE logName, size_t logNameLen, const char* M_NULLABLE logExt, size_t logExtLen)
+{
+    return create_secure_log_file(deviceIdentifier, deviceIDLen, file, logFileNamingConvention, logPath, logPathLen,
+                                  logName, logNameLen, logExt, logExtLen, true);
 }
