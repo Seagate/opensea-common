@@ -39,7 +39,7 @@ extern "C"
 
 //! \def OPENSEA_COMMON_MINOR_VERSION
 //! \brief Defines the minor version number for the opensea-common library.
-#define OPENSEA_COMMON_MINOR_VERSION 1
+#define OPENSEA_COMMON_MINOR_VERSION 2
 
 //! \def OPENSEA_COMMON_PATCH_VERSION
 //! \brief Defines the patch version number for the opensea-common library.
