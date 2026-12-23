@@ -38,8 +38,10 @@ eReturnValues fill_Random_Pattern_In_Buffer(uint8_t* M_NONNULL ptrData, uint32_t
     {
         return M_ACCESS_ENUM(eReturnValues, MEMORY_FAILURE);
     }
+    // Fill all words including any final partial one (dataLength rounded up)
+    // so no trailing bytes of the destination are left zeroed
     seed_32(C_CAST(uint32_t, time(M_NULLPTR)));
-    for (uint32_t iter = UINT32_C(0); iter < (dataLength / sizeof(uint32_t)); ++iter)
+    for (size_t iter = SIZE_T_C(0); iter < localPtrDataLen; ++iter)
     {
         localPtr[iter] = xorshiftplus32();
     }
@@ -71,7 +73,9 @@ eReturnValues fill_Hex_Pattern_In_Buffer(uint32_t hexPattern, uint8_t* M_NONNULL
     {
         return M_ACCESS_ENUM(eReturnValues, MEMORY_FAILURE);
     }
-    for (uint32_t iter = UINT32_C(0); iter < (dataLength / sizeof(uint32_t)); ++iter)
+    // Fill all words including any final partial one (dataLength rounded up)
+    // so no trailing bytes of the destination are left zeroed
+    for (size_t iter = SIZE_T_C(0); iter < localPtrDataLen; ++iter)
     {
         localPtr[iter] = hexPattern;
     }
