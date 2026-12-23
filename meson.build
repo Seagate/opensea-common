@@ -4,7 +4,7 @@ project(
     'opensea-common',
     'c',
     license: 'MPL-2.0',
-    version: '6.1.0',
+    version: '7.0.0',
     meson_version: '>=0.56.0',
     default_options: [
         'warning_level=2',
@@ -540,6 +540,10 @@ elif get_option('constraint-handler') == 'ignore'
     global_cpp_args += ['-DDEFAULT_CONSTRAINT_HANDLER_IGNORE']
 elif get_option('constraint-handler') == 'warn'
     global_cpp_args += ['-DDEFAULT_CONSTRAINT_HANDLER_WARN']
+endif
+
+if get_option('legacy-word-order').enabled()
+    global_cpp_args += ['-DNEED_LEGACY_WORD_ORDER_IN_WORDS_TO_4_BYTE']
 endif
 
 if get_option('diagnose-if-attr').disabled()

@@ -154,3 +154,17 @@ option(
   description : 'Build unit tests. Disabled by default to keep regular builds ' +
                 'clean and avoid expected test warnings. Enable with -Dtests=enabled.'
 )
+
+option(
+  'legacy-word-order',
+  type : 'feature',
+  value : 'disabled',
+  description : 'Select the word order M_WordsTo4ByteValue uses. ' +
+                'disabled (default): the corrected word order that matches ' +
+                'M_WORDS_TO_4_BYTE and the documented layout. ' +
+                'enabled: the legacy (buggy) pre-26.x word order, for ' +
+                'compatibility with older releases that read the macro. ' +
+                'auto behaves like disabled. ' +
+                'When built as a subproject, this option yields to the superproject\'s legacy-word-order value.',
+  yield : true,
+)
