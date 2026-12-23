@@ -71,7 +71,23 @@ static M_INLINE eValidateFormatResult check_For_Litteral_Precent(const char* for
             result = update_Format_Offset(format, *offsetToSpecifier, formatoffset, formatLength);
             if (result == VALIDATE_FORMAT_SUCCESS)
             {
-                result = VALIDATE_FORMAT_CONTINUE;
+                // Plain text follows the literal "%%". The main loop CONTINUEs
+                // straight to the flags stage, which would parse that text as a
+                // format (false negatives for "abc%%x", spurious va_arg
+                // consumption for "%%hello%d"). Rescan for the next '%' first,
+                // mirroring the loop's end-of-iteration search so only spec
+                // text reaches the parser. Progress is still guaranteed: if no
+                // '%' remains, the +1 below advances at least one char.
+                const char* nextSpec = strstr(*offsetToSpecifier + 1, "%");
+                if (nextSpec != M_NULLPTR)
+                {
+                    *offsetToSpecifier = C_CAST(char*, nextSpec);
+                }
+                else
+                {
+                    *offsetToSpecifier += 1;
+                }
+                result = update_Format_Offset(format, *offsetToSpecifier, formatoffset, formatLength);
             }
         }
         else
@@ -785,8 +801,13 @@ M_PARAM_RO(1) int verify_Format_String_And_Args(const char* M_RESTRICT M_NONNULL
     if (format != M_NULLPTR)
     {
         char* offsetToSpecifier = M_CONST_CAST(char*, strstr(format, "%")); // if there are no formatting specifiers,
-                                                                            // just skip all the checks to return zero
+                                                                            // just skip all the checks to return
+                                                                            // success with a zero specifier count
         size_t formatoffset = SIZE_T_C(0);
+        // Count of formatting specifiers found. The success return value is
+        // count + 1 so a valid format string (even one with no specifiers)
+        // always yields a non-zero value; only invalid formats return -1.
+        int specifierCount = 0;
         if (offsetToSpecifier != M_NULLPTR)
         {
             va_list args;
@@ -851,6 +872,7 @@ M_PARAM_RO(1) int verify_Format_String_And_Args(const char* M_RESTRICT M_NONNULL
                 //       if-else though which is why we are doing this.-TJE
                 M_VALIDATE_FORMAT_RETURN_VAL(
                     validate_Format_Specifier(format, &offsetToSpecifier, &formatoffset, formatLength, &lenmods, &args))
+                specifierCount++;
 
                 // get next specifier, if any
                 offsetToSpecifier = strstr(offsetToSpecifier, "%");
@@ -862,9 +884,11 @@ M_PARAM_RO(1) int verify_Format_String_And_Args(const char* M_RESTRICT M_NONNULL
             }
             va_end(args);
         }
-        return C_CAST(int, formatoffset); // This should be safe as the format string
-                                          // evaluation is limited to C_STR_LITERAL_LIMIT
-                                          // which is way below SIZE_MAX
+        // The old implementation returned the byte offset of the last parsed
+        // specifier, which is 0 for a valid specifier-free format. Call sites
+        // tested `> 0` and silently dropped every such write. The count-based
+        // return makes success always non-zero.
+        return specifierCount + 1;
     }
     return -1;
 }

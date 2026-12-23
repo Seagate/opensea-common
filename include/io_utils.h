@@ -660,7 +660,11 @@ extern "C"
     //! \details Ensures that there are no %n formatters and that no NULL pointers are passed for strings.
     //! \param[in] format The format string.
     //! \param[in] formatargs The list of arguments for the format string.
-    //! \return An integer indicating the result of the verification.
+    //! \return On success the number of formatting specifiers in the format
+    //! string plus one (at least 1, even when the format contains no
+    //! specifiers); on any validation failure, -1. Callers must treat a
+    //! positive result as "valid" and -1 as "invalid" and never compare
+    //! success to 0.
     M_NULL_TERM_STRING(1)
     M_PARAM_RO(1) int verify_Format_String_And_Args(const char* M_RESTRICT M_NONNULL format, va_list formatargs);
 
