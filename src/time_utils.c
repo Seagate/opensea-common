@@ -211,11 +211,16 @@ static M_INLINE int struct_tm_to_struct_timespec(struct timespec* ts, int base)
         // need to worry about this until at least 2100, however if you
         // skip the year 2000, this causes a problem in 24606 where it
         // will be off by 1 day.-TJE
-        if (currentyear >= UINT64_C(2000)) // start at 2000 since it is the first
-                                           // century after 1970.
+        if (currentyear >= UINT64_C(2100)) // need at least the 2100 century skip to have already
+                                           // occurred
         {
             // at least year 2100, so need to handle skipped leap years
-            // and how many of these have occurred
+            // and how many of these have occurred. With the >= 2100 guard,
+            // (currentyear - 1970) >= 130, so the "/100" quotient is >= 1
+            // and the "- 1" cannot underflow, and the loop
+            // below never examines a century that is still in the future
+            // (with the older >= 2000 guard, year 2150 would wrongly
+            // subtract the 2100 skip a full century early).
             uint64_t centuriesSince1970 = ((currentyear - UINT64_C(1970)) / UINT64_C(100)) - UINT64_C(1);
             // use a loop to check each century, starting in 2100 to see
             // if it was a skipped leap year or not.
@@ -351,16 +356,16 @@ struct tm* milliseconds_Since_Unix_Epoch_To_Struct_TM(uint64_t milliseconds, str
         int64_t seconds = M_STATIC_CAST(int64_t, milliseconds / UINT64_C(1000));
         int64_t remsec  = seconds;
 
-        while (remsec >= (is_Year_A_Leap_Year(year) ? secPerLeapYear : secPerYear))
+        while (remsec >= (is_Year_A_Leap_Year(year + UNIX_EPOCH_STARTING_YEAR) ? secPerLeapYear : secPerYear))
         {
-            remsec -= is_Year_A_Leap_Year(year) ? secPerLeapYear : secPerYear;
+            remsec -= is_Year_A_Leap_Year(year + UNIX_EPOCH_STARTING_YEAR) ? secPerLeapYear : secPerYear;
             year += 1;
         }
 
         for (month = C_STRUCT_TM_MONTH_JAN; month <= C_STRUCT_TM_MONTH_DEC; month += 1)
         {
             int daysInMonth = days_in_month[month];
-            if (month == C_STRUCT_TM_MONTH_FEB && is_Year_A_Leap_Year(year))
+            if (month == C_STRUCT_TM_MONTH_FEB && is_Year_A_Leap_Year(year + UNIX_EPOCH_STARTING_YEAR))
             {
                 daysInMonth += 1;
             }
@@ -1025,167 +1030,146 @@ errno_t impl_safe_ctime(char* M_NONNULL         buf,
     return error;
 }
 
+//! \brief Normalizes a struct tm whose day field may exceed its month's
+//!        length (possibly by many days at a time) back onto the real
+//!        calendar by walking month lengths one month at a time, using
+//!        the proleptic Gregorian leap rule on the actual year
+//!        (tm_year is years since 1900, as defined for struct tm).
+static M_INLINE void normalize_future_tm(struct tm* M_NONNULL fut)
+{
+    static const int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+    for (;;)
+    {
+        int maxDays = C_CAST(int, days_in_month[fut->tm_mon]);
+        if ((fut->tm_mon == C_STRUCT_TM_MONTH_FEB) &&
+            is_Year_A_Leap_Year(fut->tm_year + C_STRUCT_TM_YEARS_START))
+        {
+            maxDays = 29;
+        }
+        if (fut->tm_mday <= maxDays)
+        {
+            break;
+        }
+        // carry the overflow past the end of this month into the next month
+        fut->tm_mday -= maxDays;
+        fut->tm_mon  += 1;
+        if (fut->tm_mon > C_STRUCT_TM_MONTH_DEC)
+        {
+            fut->tm_mon  = C_STRUCT_TM_MONTH_JAN;
+            fut->tm_year += 1;
+        }
+    }
+}
+
 M_CONST_FUNC time_t get_Future_Date_And_Time(time_t inputTime, uint64_t secondsInTheFuture) M_UNSEQUENCED
 {
-    uint16_t  days    = UINT16_C(0);
-    uint8_t   years   = UINT8_C(0);
-    uint8_t   months  = UINT8_C(0);
-    uint8_t   hours   = UINT8_C(0);
-    uint8_t   minutes = UINT8_C(0);
-    uint8_t   seconds = UINT8_C(0);
-    struct tm futureTime;
-    M_INITIALIZE_STRUCTURE(&futureTime, sizeof(struct tm));
-    if (M_NULLPTR == get_Localtime(C_CAST(const time_t*, &inputTime), &futureTime))
+    const uint64_t timeMax =
+        (sizeof(time_t) < 8) ? UINT64_C(0x7FFFFFFF) : UINT64_C(0x7FFFFFFFFFFFFFFF);
+    if ((inputTime == TIME_T_ERROR) || (inputTime <= 0) || (secondsInTheFuture > timeMax))
+    {
+        // invalid input per the header contract, or a duration too large
+        // to represent in a time_t
+        return TIME_T_ERROR;
+    }
+
+#if (defined(POSIX_1990) || defined(_WIN32))
+    // POSIX and Microsoft both define time_t as the number of seconds
+    // elapsed since the Unix epoch (00:00:00 UTC, Jan 1 1970), so the
+    // future time is a plain guarded addition of the two operands:
+    // "now + duration" with no calendar math at all.
+    const time_t addend = C_CAST(time_t, secondsInTheFuture);
+    // both operands are known to be within [0, timeMax] at this point, so
+    // checking the head-room below timeMax catches overflow without any
+    // signed overflow of its own
+    if (C_CAST(uint64_t, inputTime) > (timeMax - C_CAST(uint64_t, addend)))
+    {
+        // inputTime + secondsInTheFuture would overflow time_t
+        return TIME_T_ERROR;
+    }
+    return inputTime + addend;
+
+#else
+    // Portable path. The C standard defines time_t only as an
+    // "implementation-defined type suitable for" storing calendar time -
+    // it does not define how, so direct arithmetic on the raw value is
+    // not guaranteed correct on every libc (e.g. some embedded/UEFI
+    // environments).
+    //
+    // Instead: decode inputTime into a struct tm with localtime(), shift
+    // the calendar fields by the duration, normalize the date on the
+    // real (proleptic Gregorian) calendar, then re-encode with mktime().
+    // The host's own time_t representation is used for the round trip, so
+    // the result is correct on any conforming implementation.
+    //
+    // Note: adding the duration to the calendar (wall-clock) fields gives
+    // the calendar time that is "the input's clock time + duration" -
+    // which is what a caller waiting a duration from some instant expects
+    // to see on the wall clock, even across a DST transition inside the
+    // duration.
+    //
+    // Limit: the duration is decomposed with the year part in a uint8_t,
+    // so the duration itself is bounded to 255y 364d 23h 59m 59s
+    // (8,073,215,999 seconds, ~255.8 years) - far beyond any realistic
+    // "a little in the future" use.
+    const uint64_t maxPortableSeconds =
+        (UINT64_C(255) * UINT64_C(365) + UINT64_C(364)) * UINT64_C(86400) +
+        UINT64_C(23) * UINT64_C(3600) + UINT64_C(59) * UINT64_C(60) + UINT64_C(59);
+    if (secondsInTheFuture > maxPortableSeconds)
     {
         return TIME_T_ERROR;
     }
-    // first break the input time into seperate units
+
+    struct tm current;
+    M_INITIALIZE_STRUCTURE(&current, sizeof(struct tm));
+    if ((get_Localtime(&inputTime, &current)) == M_NULLPTR)
+    {
+        return TIME_T_ERROR;
+    }
+
+    uint8_t  years   = 0;
+    uint16_t days    = 0;
+    uint8_t  hours   = 0;
+    uint8_t  minutes = 0;
+    uint8_t  seconds = 0;
     convert_Seconds_To_Displayable_Time(secondsInTheFuture, &years, &days, &hours, &minutes, &seconds);
-    // now start setting the future time struct and checking when incrementing
-    // things for overflow start with seconds
-    if (seconds > 0)
-    {
-        if (futureTime.tm_sec + seconds > 59)
-        {
-            // increment minutes since we will adjust that next
-            minutes++;
-            futureTime.tm_sec = futureTime.tm_sec + seconds - 60;
-        }
-        else
-        {
-            futureTime.tm_sec += seconds;
-        }
-    }
-    // now minutes
-    if (minutes > 0)
-    {
-        if (futureTime.tm_min + minutes > 59)
-        {
-            hours++;
-            futureTime.tm_min = futureTime.tm_min + minutes - 60;
-        }
-        else
-        {
-            futureTime.tm_min += minutes;
-        }
-    }
-    // now hours
-    if (hours > 0)
-    {
-        if (futureTime.tm_hour + hours > 23)
-        {
-            days++;
-            futureTime.tm_hour = futureTime.tm_hour + hours - 24;
-        }
-        else
-        {
-            futureTime.tm_hour += hours;
-        }
-    }
-    // now days (including week day information)
-    if (days > 0)
-    {
-        // day of the year
-        if (futureTime.tm_yday + days > 365)
-        {
-            years++;
-            futureTime.tm_yday = futureTime.tm_yday + days - 366;
-        }
-        else
-        {
-            futureTime.tm_yday += days;
-        }
-        // day of the week
-        if (futureTime.tm_wday + days > 6)
-        {
-            futureTime.tm_wday = futureTime.tm_wday + days - 7;
-        }
-        else
-        {
-            futureTime.tm_wday += days;
-        }
-        // day of the month (depends on the month!)
-        uint8_t numberOfDaysInMonth = UINT8_C(31); // assume the most common
-        switch (futureTime.tm_mon)
-        {
-        case 0:  // january
-        case 2:  // march
-        case 4:  // may
-        case 6:  // july
-        case 7:  // august
-        case 9:  // october
-        case 11: // december
-            // 31 days a month
-            numberOfDaysInMonth = 31;
-            break;
-        case 3:  // april
-        case 5:  // june
-        case 8:  // september
-        case 10: // november
-            // 30 days a month
-            numberOfDaysInMonth = 30;
-            break;
-        case 1: // february
-            // 28 days a month
-            // NOLINTBEGIN(bugprone-branch-clone)
-            //  disable clang-tidy here because while some conditions are
-            //  duplicates, it is designed this way for both readability and the
-            //  order in which the checks are performed. leap year detection has
-            //  some specific rules and this was a more clear way to write
-            //  them-TJE
-            if (futureTime.tm_year % 400 == 0)
-            {
-                // leap year
-                numberOfDaysInMonth = 29;
-            }
-            else if (futureTime.tm_year % 100 == 0)
-            {
-                // not a leap year
-                numberOfDaysInMonth = 28;
-            }
-            else if (futureTime.tm_year % 4 == 0)
-            {
-                // leap year
-                numberOfDaysInMonth = 29;
-            }
-            else
-            {
-                // not a leap year
-                numberOfDaysInMonth = 28;
-            }
-            // NOLINTEND(bugprone-branch-clone)
-            break;
-        default: // do nothing
-            break;
-        }
-        if (futureTime.tm_mday + days > numberOfDaysInMonth)
-        {
-            months++;
-            futureTime.tm_mday = futureTime.tm_mday + days - (numberOfDaysInMonth + 1);
-        }
-        else
-        {
-            futureTime.tm_mday += days;
-        }
-    }
-    // now months
-    if (months > 0)
-    {
-        if (futureTime.tm_mon + months > 11)
-        {
-            years++;
-            futureTime.tm_mon = futureTime.tm_mon + months - 12;
-        }
-        else
-        {
-            futureTime.tm_mon += months;
-        }
-    }
-    // now years
-    if (years > 0)
-    {
-        // since 1900...just increment since no range applies today
-        futureTime.tm_year += years;
-    }
-    return mktime(&futureTime);
+
+    struct tm future = current;
+
+    // Force mktime to re-resolve DST for the shifted date rather than
+    // asserting the base time's DST state: the duration can end in a
+    // different DST period than it started in, and the wall-clock
+    // "input time + duration" is the value that should be returned.
+    future.tm_isdst = -1;
+
+    // sub-day carry: seconds -> minutes -> hours -> days; each stage can
+    // carry at most one extra unit into the next field
+    int      totalSec  = future.tm_sec + seconds;
+    int      totalMin  = future.tm_min + minutes + (totalSec / 60);
+    int      totalHour = future.tm_hour + hours + (totalMin / 60);
+    uint64_t totalDays = C_CAST(uint64_t, totalHour / 24);
+    future.tm_sec  = totalSec % 60;
+    future.tm_min  = totalMin % 60;
+    future.tm_hour = totalHour % 24;
+
+    // the whole-day part ("years" as 365-day chunks + "days") is added
+    // entirely as days rather than bumping tm_year: "N days from now" is
+    // the exact elapsed time, while "same month/day N years later" would
+    // drift by a day around leap years. normalize_future_tm() walks the
+    // real month lengths (with the correct leap rule at the 100/400-year
+    // boundaries) to land on the exact calendar date.
+    totalDays += (C_CAST(uint64_t, years) * UINT64_C(365)) + C_CAST(uint64_t, days);
+    // totalDays is bounded: the maxPortableSeconds check above limits the
+    // duration to 255y364d, so years ≤ 255 and days ≤ 364 here and
+    // totalDays ≤ 93,440 (+ at most 1 carried from hours) - always
+    // representable in the int that tm_mday is on every platform.
+    future.tm_mday += C_CAST(int, totalDays);
+
+    normalize_future_tm(&future);
+
+    // tm_wday/tm_yday are not inputs to mktime per the C standard;
+    // tm_isdst was set to -1 above so mktime re-resolves it.
+    time_t futureTime = mktime(&future);
+    return (futureTime == (time_t)(-1)) ? TIME_T_ERROR : futureTime;
+#endif
 }

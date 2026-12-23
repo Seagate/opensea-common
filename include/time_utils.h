@@ -267,15 +267,28 @@ extern "C"
     //! \brief   Takes an input time, and an amount of time in the
     //! future, and returns it in a time_t type.
     //!
-    //! This function exists because C standard does not specify how time_t is stored and may vary by implementation.
-    //! POSIX specifies it's a number of seconds since Jan 1,
-    //! 1970 UTC, but that is not portable which is why this
-    //! function uses ctime to try to be portable regardless
-    //! of how time_t is stored internally by the compiler.
+    //! This function exists because the C standard does not specify how
+    //! time_t is stored and it may vary by implementation.
+    //!
+    //! Two paths are used:
+    //! - On POSIX and Windows, time_t is defined as the number of seconds
+    //!   since 1970-01-01 00:00:00 UTC, so the result is the guarded
+       //!   direct addition of both operands - no calendar math needed.
+    //! - Elsewhere it decodes the input with localtime(), shifts the
+    //!   calendar fields of the struct tm by the duration, walks the
+    //!   real Gregorian calendar (correct leap rule at every century and
+    //!   400-year boundary) to land on the exact date, and re-encodes
+    //!   with mktime() - so it works regardless of how the platform
+    //!   stores time_t internally (e.g. embedded/UEFI libcs). On this
+    //!   path the duration is limited to 255y 364d 23h 59m 59s
+    //!   (8,073,215,999 seconds) - far beyond any realistic "a little
+    //!   in the future" use.
     //! \param[in] inputTime time_t value representing a time to use as the
     //! input for the future time calculation
     //! \param[in] secondsInTheFuture = the number of seconds in the future.
-    //! \return time_t value representing a time in the future
+    //! \return time_t value representing a time in the future, or
+    //!         TIME_T_ERROR if the input is invalid or the result/duration
+    //!         does not fit.
     M_CONST_FUNC time_t get_Future_Date_And_Time(time_t inputTime, uint64_t secondsInTheFuture)
         // clang-format off
     M_DIAG_ERROR(inputTime == TIME_T_ERROR, "inputTime is TIME_T_ERROR")
