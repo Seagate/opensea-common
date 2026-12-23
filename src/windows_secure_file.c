@@ -77,7 +77,16 @@ int64_t os_Get_File_Size(FILE* M_NONNULL filePtr)
     if (filePtr != M_NULLPTR)
     {
         LARGE_INTEGER fileSize;
-        intptr_t      osfHandle = _get_osfhandle(_fileno(filePtr));
+        int fd = _fileno(filePtr);
+        if (fd == -2)
+        {
+            return INT64_C(-1);
+        }
+        intptr_t      osfHandle = _get_osfhandle(fd);
+        if (osfHandle == -2)
+        {
+            return INT64_C(-1);
+        }
         // convert the fileptr to a HANDLE
         HANDLE fileHandle = C_CAST(HANDLE, osfHandle);
         fileSize.QuadPart = 0; // set to something before we call GetFileSizeEx
@@ -920,6 +929,8 @@ static bool is_Folder_Secure(const char* securityDescriptorString, const char* d
                             if (MSFT_BOOL_TRUE(ConvertSidToStringSidA(aceSID, &sidString)))
                             {
                                 printf("Trusted SID: %s\n", sidString);
+                                LocalFree(sidString);
+                                sidString = M_NULLPTR;
                             }
                         }
 #endif //_DEBUG
@@ -991,8 +1002,8 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
         /* Handle error */
         return false;
     }
-    // Check for drive letter format:
-    if (fullpath[1] != ':' && fullpath[2] != '\\')
+    // Check for drive letter format: must be both "X:" AND a following "\"
+    if (fullpath[1] != ':' || fullpath[2] != '\\')
     {
         /* Handle error */
         return false;
@@ -1120,7 +1131,7 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
 #endif //_DEBUG
 
         attrs = os_Get_File_Attributes_By_Name(dirptr);
-        if (attrs != M_NULLPTR)
+        if (attrs == M_NULLPTR)
         {
             /* handle error */
             secure = false;
@@ -1236,6 +1247,7 @@ static bool internal_OS_Is_Directory_Secure(const char* fullpath, unsigned int n
                     secure = false;
                 }
                 CloseHandle(link);
+                free_File_Attributes(&attrs);
                 if (secure)
                 {
                     continue;
