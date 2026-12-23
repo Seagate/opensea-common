@@ -501,6 +501,7 @@ eReturnValues get_Compiler_Info(eCompiler* M_NONNULL compilerUsed, ptrCompilerVe
 #elif defined __IBMC__ || defined __IBMCPP__
     // untested
     // detect if it's xl or lx for system z
+    *compilerUsed = OPENSEA_COMPILER_IBM_XL_C_CPP;
 #    if defined __COMPILER_VER__
     // system z
     compilerVersionInfo->major = M_Nibble6(__COMPILER_VER__);
@@ -515,8 +516,8 @@ eReturnValues get_Compiler_Info(eCompiler* M_NONNULL compilerUsed, ptrCompilerVe
 #elif defined __INTEL_COMPILER
     // untested
     *compilerUsed = OPENSEA_COMPILER_INTEL_C_CPP;
-#    define INTEL_VERSION_STRING_MAX_LENGTH 4;
-    DECLARE_ZERO_INIT_ARRAY(char, intelVersion, 4);
+#    define INTEL_VERSION_STRING_MAX_LENGTH 5;
+    DECLARE_ZERO_INIT_ARRAY(char, intelVersion, INTEL_VERSION_STRING_MAX_LENGTH);
     if (snprintf_err_handle(intelVersion, INTEL_VERSION_STRING_MAX_LENGTH, "%u", __INTEL_COMPILER) >= 0)
     {
         DECLARE_ZERO_INIT_ARRAY(char, intelMajor, 2);
