@@ -488,8 +488,8 @@ extern "C"
     //! \fn static M_INLINE uint8_t nibbles_To_Byte(uint8_t upperNibble, uint8_t lowerNibble)
     //! \brief Combines two nibbles into a single byte
     //!
-    //! \param[in] upperNibble upper 4 bits
-    //! \param[in] lowerNibble lower 4 bits
+    //! \param[in] upperNibble upper 4 bits (bits 7:4)
+    //! \param[in] lowerNibble lower 4 bits (bits 3:0)
     //! \return byte
     M_CONST_FUNC static M_INLINE uint8_t nibbles_To_Byte(uint8_t upperNibble, uint8_t lowerNibble) M_UNSEQUENCED
     {
@@ -502,8 +502,8 @@ extern "C"
     //!
     //! This is a convenience wrapper for nibbles_To_Byte for backwards compatibility
     //!
-    //! \param[in] upperNibble upper 4 bits
-    //! \param[in] lowerNibble lower 4 bits
+    //! \param[in] n1 upper nibble (bits 7:4)
+    //! \param[in] n0 lower nibble (bits 3:0)
     //! \return byte
     //! \sa nibbles_To_Byte
 #define M_NibblesTo1ByteValue(n1, n0) nibbles_To_Byte(n1, n0)
@@ -511,8 +511,8 @@ extern "C"
     //! \fn static M_INLINE uint16_t bytes_To_Uint16(uint8_t msb, uint8_t lsb)
     //! \brief Combines two bytes into a word (uint16_t)
     //!
-    //! \param[in] msb most significant byte
-    //! \param[in] lsb least significant byte
+    //! \param[in] msb most significant byte (bits 15:8)
+    //! \param[in] lsb least significant byte (bits 7:0)
     //! \return word from combined values
     M_CONST_FUNC static M_INLINE uint16_t bytes_To_Uint16(uint8_t msb, uint8_t lsb) M_UNSEQUENCED
     {
@@ -523,8 +523,8 @@ extern "C"
     //! \brief Combines two bytes into a word (uint16_t)
     //!
     //! This is a convenience macro for bytes_To_Uint16 for backwards compatibility
-    //! \param[in] b1 most significant byte
-    //! \param[in] b0 least significant byte
+    //! \param[in] b1 most significant byte (bits 15:8)
+    //! \param[in] b0 least significant byte (bits 7:0)
     //! \return word from combined values
     //! \sa bytes_To_Uint16
 #define M_BytesTo2ByteValue(b1, b0) bytes_To_Uint16(b1, b0)
@@ -590,14 +590,14 @@ extern "C"
     //!
     //! This is a convenience macro for bytes_To_Uint64 for backwards compatibility
     //!
-    //! \param[in] msb most significant byte (bits 63:56)
-    //! \param[in] byte6 (bits 55:48)
-    //! \param[in] byte5 (bits 47:40)
-    //! \param[in] byte4 (bits 39:32)
-    //! \param[in] byte3 (bits 31:24)
-    //! \param[in] byte2 (bits 23:16)
-    //! \param[in] byte1 (bits 15:8)
-    //! \param[in] lsb least significant byte (bits 7:0)
+    //! \param[in] b7 most significant byte (bits 63:56)
+    //! \param[in] b6 (bits 55:48)
+    //! \param[in] b5 (bits 47:40)
+    //! \param[in] b4 (bits 39:32)
+    //! \param[in] b3 (bits 31:24)
+    //! \param[in] b2 (bits 23:16)
+    //! \param[in] b1 (bits 15:8)
+    //! \param[in] b0 least significant byte (bits 7:0)
     //! \return qword from combined values
     //! \sa bytes_To_Uint64
 #define M_BytesTo8ByteValue(b7, b6, b5, b4, b3, b2, b1, b0) bytes_To_Uint64(b7, b6, b5, b4, b3, b2, b1, b0)
@@ -605,8 +605,8 @@ extern "C"
     //! \fn static M_INLINE uint32_t words_To_Uint32(uint16_t msw, uint16_t lsw)
     //! \brief Combines two words into a dword (uint32_t)
     //!
-    //! \param[in] msw most significant word
-    //! \param[in] lsw least significant word
+    //! \param[in] msw most significant word (bits 31:16)
+    //! \param[in] lsw least significant word (bits 15:0)
     //! \return dword from combined values
     M_CONST_FUNC static M_INLINE uint32_t words_To_Uint32(uint16_t msw, uint16_t lsw) M_UNSEQUENCED
     {
@@ -618,11 +618,21 @@ extern "C"
     //!
     //! This is a convenience macro for words_To_Uint32 for backwards compatibility
     //!
-    //! \param[in] w1 most significant word
-    //! \param[in] w0 least significant word
+    //! \deprecated Audit all call sites and SWITCH TO words_To_Uint32.
+    //!
+    //! By default this macro uses the DOCUMENTED parameter order (w1 = most significant word).
+    //! Some code written before that fix was compiled against the original implementation,
+    //! which used the REVERSED parameter order. Callers of that generation must define
+    //! NEED_LEGACY_WORD_ORDER_IN_WORDS_TO_4_BYTE to restore the original behavior.
+    //! \param[in] w1 most significant word (bits 31:16)
+    //! \param[in] w0 least significant word (bits 15:0)
     //! \return dword from combined values
     //! \sa words_To_Uint32
-#define M_WordsTo4ByteValue(w1, w0) words_To_Uint32(w0, w1)
+#if defined (NEED_LEGACY_WORD_ORDER_IN_WORDS_TO_4_BYTE)
+#    define M_WordsTo4ByteValue(w1, w0) words_To_Uint32(w0, w1)
+#else
+#    define M_WordsTo4ByteValue(w1, w0) words_To_Uint32(w1, w0)
+#endif
 
     //! \fn static M_INLINE uint64_t words_To_Uint64(uint16_t msw, uint16_t word2, uint16_t word1, uint16_t lsw)
     //! \brief Combines four words into a qword (uint64_t)
@@ -670,8 +680,8 @@ extern "C"
     //!
     //! This is a convenience macro for dwords_To_Uint64 for backwards compatibility
     //!
-    //! \param[in] msdw most significant dword (bits 63:32)
-    //! \param[in] lsdw least significant dword (bits 31:0)
+    //! \param[in] d1 most significant dword (bits 63:32)
+    //! \param[in] d0 least significant dword (bits 31:0)
     //! \return qword from combined values
     //! \sa dwords_To_Uint64
 #define M_DWordsTo8ByteValue(d1, d0) dwords_To_Uint64(d1, d0)
@@ -1552,7 +1562,14 @@ extern "C"
     //! \param[in] bitNum The bit number to set to 1. Value values are 0 - 7
     //! \return returns \a val with the specified bit set to 1
     M_CONST_FUNC static M_INLINE uint8_t set_uint8_bit(uint8_t val, uint8_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 7, "bitNum must be in the range 0-7")
     {
+        assert(bitNum <= 7);
+        if (bitNum > 7)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return M_STATIC_CAST(uint8_t, val | M_STATIC_CAST(uint8_t, UINT8_C(1) << bitNum));
     }
 
@@ -1563,7 +1580,14 @@ extern "C"
     //! \param[in] bitNum The bit number to set to 1. Value values are 0 - 15
     //! \return returns \a val with the specified bit set to 1
     M_CONST_FUNC static M_INLINE uint16_t set_uint16_bit(uint16_t val, uint16_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 15, "bitNum must be in the range 0-15")
     {
+        assert(bitNum <= 15);
+        if (bitNum > 15)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return M_STATIC_CAST(uint16_t, val | M_STATIC_CAST(uint16_t, UINT16_C(1) << bitNum));
     }
 
@@ -1574,7 +1598,14 @@ extern "C"
     //! \param[in] bitNum The bit number to set to 1. Value values are 0 - 31
     //! \return returns \a val with the specified bit set to 1
     M_CONST_FUNC static M_INLINE uint32_t set_uint32_bit(uint32_t val, uint32_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 31, "bitNum must be in the range 0-31")
     {
+        assert(bitNum <= 31);
+        if (bitNum > 31)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return val | M_STATIC_CAST(uint32_t, UINT32_C(1) << bitNum);
     }
 
@@ -1585,7 +1616,14 @@ extern "C"
     //! \param[in] bitNum The bit number to set to 1. Value values are 0 - 63
     //! \return returns \a val with the specified bit set to 1
     M_CONST_FUNC static M_INLINE uint64_t set_uint64_bit(uint64_t val, uint64_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 63, "bitNum must be in the range 0-63")
     {
+        assert(bitNum <= 63);
+        if (bitNum > 63)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return val | M_STATIC_CAST(uint64_t, UINT64_C(1) << bitNum);
     }
 
@@ -1596,7 +1634,14 @@ extern "C"
     //! \param[in] bitNum The bit number to clear to 0. Value values are 0 - 7
     //! \return returns \a val with the specified bit cleared to 0
     M_CONST_FUNC static M_INLINE uint8_t clear_uint8_bit(uint8_t val, uint8_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 7, "bitNum must be in the range 0-7")
     {
+        assert(bitNum <= 7);
+        if (bitNum > 7)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return M_STATIC_CAST(uint8_t, val& M_STATIC_CAST(uint8_t, ~(UINT8_C(1) << bitNum)));
     }
 
@@ -1607,7 +1652,14 @@ extern "C"
     //! \param[in] bitNum The bit number to clear to 0. Value values are 0 - 15
     //! \return returns \a val with the specified cleared set to 0
     M_CONST_FUNC static M_INLINE uint16_t clear_uint16_bit(uint16_t val, uint16_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 15, "bitNum must be in the range 0-15")
     {
+        assert(bitNum <= 15);
+        if (bitNum > 15)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return M_STATIC_CAST(uint16_t, val& M_STATIC_CAST(uint16_t, ~(UINT16_C(1) << bitNum)));
     }
 
@@ -1618,7 +1670,14 @@ extern "C"
     //! \param[in] bitNum The bit number to clear to 0. Value values are 0 - 31
     //! \return returns \a val with the specified cleared set to 0
     M_CONST_FUNC static M_INLINE uint32_t clear_uint32_bit(uint32_t val, uint32_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 31, "bitNum must be in the range 0-31")
     {
+        assert(bitNum <= 31);
+        if (bitNum > 31)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return val & M_STATIC_CAST(uint32_t, ~(UINT32_C(1) << bitNum));
     }
 
@@ -1629,7 +1688,14 @@ extern "C"
     //! \param[in] bitNum The bit number to clear to 0. Value values are 0 - 63
     //! \return returns \a val with the specified cleared set to 0
     M_CONST_FUNC static M_INLINE uint64_t clear_uint64_bit(uint64_t val, uint64_t bitNum) M_UNSEQUENCED
+    M_DIAG_ERROR(bitNum > 63, "bitNum must be in the range 0-63")
     {
+        assert(bitNum <= 63);
+        if (bitNum > 63)
+        {
+            // Out-of-range shift would be undefined; keep the value unchanged
+            return val;
+        }
         return val & M_STATIC_CAST(uint64_t, ~(UINT64_C(1) << bitNum));
     }
 
@@ -3627,7 +3693,9 @@ extern "C"
     //! \fn static M_INLINE unsigned char bit_ceil_uc(unsigned char value)
     //! \brief finds the smallest integral power of two not less than the given \a value
     //! \param[in] value the value to assess
-    //! \return power of two >= \a value
+    //! \return power of two >= \a value; zero when no power of two fits in the
+    //!         argument's type (C23 stdbit.h semantics, e.g. any input with the
+    //!         top bit set, since bit_ceil(value) would be >= 2^(width-1))
     M_CONST_FUNC static M_INLINE unsigned char bit_ceil_uc(unsigned char value) M_UNSEQUENCED
     {
 #if defined(HAVE_BUILT_IN_STDC_BIT_CEIL)
@@ -3635,14 +3703,27 @@ extern "C"
 #elif defined(HAVE_STDC_BIT)
     return stdc_bit_ceil(value);
 #else
-    return value <= 1U ? 1U : 2U << (UCHAR_WIDTH - 1U - count_leading_zeros_uc(value - 1U));
+    /* NOTE(fix): match C23 stdbit.h `stdc_bit_ceil` exactly (same as the
+     * __builtin/stc_bit_ceil branches above). value 0/1 -> 1 (smallest power of
+     * two >= 0). value > 2^(W-1) -> 0 because no power of two of the argument's
+     * type is >= value ("or zero if no such value exists"). The old single
+     * expression `2U << (W-1-clz(value-1))` was UB for top-bit inputs: the shift
+     * overflows the operand type (e.g. 0xFFFFFFFF -> 2U << 31 = 2^32). For a
+     * value <= 2^(W-1), (value-1) has its top bit clear so the shift is < W-1
+     * and fits. value == 2^(W-1) is itself a power of two and routes here to
+     * exactly 2^(W-1), not 0. */
+    return value <= 1U ? 1U
+         : value > (1U << (UCHAR_WIDTH - 1U)) ? 0U
+         :                                     2U << (UCHAR_WIDTH - 1U - count_leading_zeros_uc(value - 1U));
 #endif
     }
 
     //! \fn static M_INLINE unsigned short bit_ceil_us(unsigned short value)
     //! \brief finds the smallest integral power of two not less than the given \a value
     //! \param[in] value the value to assess
-    //! \return power of two >= \a value
+    //! \return power of two >= \a value; zero when no power of two fits in the
+    //!         argument's type (C23 stdbit.h semantics, e.g. any input with the
+    //!         top bit set, since bit_ceil(value) would be >= 2^(width-1))
     M_CONST_FUNC static M_INLINE unsigned short bit_ceil_us(unsigned short value) M_UNSEQUENCED
     {
 #if defined(HAVE_BUILT_IN_STDC_BIT_CEIL)
@@ -3650,14 +3731,27 @@ extern "C"
 #elif defined(HAVE_STDC_BIT)
     return stdc_bit_ceil(value);
 #else
-    return value <= 1U ? 1U : 2U << (USHRT_WIDTH - 1U - count_leading_zeros_us(value - 1U));
+    /* NOTE(fix): match C23 stdbit.h `stdc_bit_ceil` exactly (same as the
+     * __builtin/stc_bit_ceil branches above). value 0/1 -> 1 (smallest power of
+     * two >= 0). value > 2^(W-1) -> 0 because no power of two of the argument's
+     * type is >= value ("or zero if no such value exists"). The old single
+     * expression `2U << (W-1-clz(value-1))` was UB for top-bit inputs: the shift
+     * overflows the operand type (e.g. 0xFFFF -> wraps, 0xFFFE -> 2U << 15). For
+     * a value <= 2^(W-1), (value-1) has its top bit clear so the shift is < W-1
+     * and fits. value == 2^(W-1) is itself a power of two and routes here to
+     * exactly 2^(W-1), not 0. */
+    return value <= 1U ? 1U
+         : value > (1U << (USHRT_WIDTH - 1U)) ? 0U
+         :                                     2U << (USHRT_WIDTH - 1U - count_leading_zeros_us(value - 1U));
 #endif
     }
 
     //! \fn static M_INLINE unsigned int bit_ceil_ui(unsigned int value)
     //! \brief finds the smallest integral power of two not less than the given \a value
     //! \param[in] value the value to assess
-    //! \return power of two >= \a value
+    //! \return power of two >= \a value; zero when no power of two fits in the
+    //!         argument's type (C23 stdbit.h semantics, e.g. any input with the
+    //!         top bit set, since bit_ceil(value) would be >= 2^(width-1))
     M_CONST_FUNC static M_INLINE unsigned int bit_ceil_ui(unsigned int value) M_UNSEQUENCED
     {
 #if defined(HAVE_BUILT_IN_STDC_BIT_CEIL)
@@ -3665,14 +3759,27 @@ extern "C"
 #elif defined(HAVE_STDC_BIT)
     return stdc_bit_ceil(value);
 #else
-    return value <= 1U ? 1U : 2U << (UINT_WIDTH - 1U - count_leading_zeros_ui(value - 1U));
+    /* NOTE(fix): match C23 stdbit.h `stdc_bit_ceil` exactly (same as the
+     * __builtin/stdc_bit_ceil branches above). value 0/1 -> 1 (smallest power of
+     * two >= 0). value > 2^(W-1) -> 0 because no power of two of the argument's
+     * type is >= value ("or zero if no such value exists"). The old single
+     * expression `2U << (W-1-clz(value-1))` was UB for top-bit inputs: the shift
+     * overflows the operand type (e.g. 0xFFFFFFFF -> 2U << 31 = 2^32). For a
+     * value <= 2^(W-1), (value-1) has its top bit clear so the shift is < W-1
+     * and fits. value == 2^(W-1) is itself a power of two and routes here to
+     * exactly 2^(W-1), not 0. */
+    return value <= 1U ? 1U
+         : value > (1U << (UINT_WIDTH - 1U)) ? 0U
+         :                                    2U << (UINT_WIDTH - 1U - count_leading_zeros_ui(value - 1U));
 #endif
     }
 
     //! \fn static M_INLINE unsigned long bit_ceil_ul(unsigned long value)
     //! \brief finds the smallest integral power of two not less than the given \a value
     //! \param[in] value the value to assess
-    //! \return power of two >= \a value
+    //! \return power of two >= \a value; zero when no power of two fits in the
+    //!         argument's type (C23 stdbit.h semantics, e.g. any input with the
+    //!         top bit set, since bit_ceil(value) would be >= 2^(width-1))
     M_CONST_FUNC static M_INLINE unsigned long bit_ceil_ul(unsigned long value) M_UNSEQUENCED
     {
 #if defined(HAVE_BUILT_IN_STDC_BIT_CEIL)
@@ -3680,14 +3787,28 @@ extern "C"
 #elif defined(HAVE_STDC_BIT)
     return stdc_bit_ceil(value);
 #else
-    return value <= 1UL ? 1UL : 2UL << (ULONG_WIDTH - 1UL - count_leading_zeros_ul(value - 1UL));
+    /* NOTE(fix): match C23 stdbit.h `stdc_bit_ceil` exactly (same as the
+     * __builtin/stdc_bit_ceil branches above). value 0/1 -> 1 (smallest power of
+     * two >= 0). value > 2^(W-1) -> 0 because no power of two of the argument's
+     * type is >= value ("or zero if no such value exists"). The old single
+     * expression `2UL << (W-1-clz(value-1))` was UB for top-bit inputs: the shift
+     * overflows the operand type (e.g. 0xFFFFFFFFUL -> 2UL << 31 = 2^32 on
+     * platforms where unsigned long is 32 bits). For a value <= 2^(W-1),
+     * (value-1) has its top bit clear so the shift is < W-1 and fits. value ==
+     * 2^(W-1) is itself a power of two and routes here to exactly 2^(W-1),
+     * not 0. */
+    return value <= 1UL ? 1UL
+         : value > (1UL << (ULONG_WIDTH - 1UL)) ? 0UL
+         :                                       2UL << (ULONG_WIDTH - 1UL - count_leading_zeros_ul(value - 1UL));
 #endif
     }
 
     //! \fn static M_INLINE unsigned long long bit_ceil_ull(unsigned long long value)
     //! \brief finds the smallest integral power of two not less than the given \a value
     //! \param[in] value the value to assess
-    //! \return power of two >= \a value
+    //! \return power of two >= \a value; zero when no power of two fits in the
+    //!         argument's type (C23 stdbit.h semantics, e.g. any input with the
+    //!         top bit set, since bit_ceil(value) would be >= 2^(width-1))
     M_CONST_FUNC static M_INLINE unsigned long long bit_ceil_ull(unsigned long long value) M_UNSEQUENCED
     {
 #if defined(HAVE_BUILT_IN_STDC_BIT_CEIL)
@@ -3695,7 +3816,18 @@ extern "C"
 #elif defined(HAVE_STDC_BIT)
     return stdc_bit_ceil(value);
 #else
-    return value <= 1ULL ? 1ULL : 2ULL << (ULLONG_WIDTH - 1ULL - count_leading_zeros_ull(value - 1ULL));
+    /* NOTE(fix): match C23 stdbit.h `stdc_bit_ceil` exactly (same as the
+     * __builtin/stdc_bit_ceil branches above). value 0/1 -> 1 (smallest power of
+     * two >= 0). value > 2^(W-1) -> 0 because no power of two of the argument's
+     * type is >= value ("or zero if no such value exists"). The old single
+     * expression `2ULL << (W-1-clz(value-1))` was UB for top-bit inputs: the
+     * shift overflows the operand type (e.g. 0xFFFFFFFFFFFFFFFFULL -> 2ULL << 63
+     * = 2^64). For a value <= 2^(W-1), (value-1) has its top bit clear so the
+     * shift is < W-1 and fits. value == 2^(W-1) is itself a power of two and
+     * routes here to exactly 2^(W-1), not 0. */
+    return value <= 1ULL ? 1ULL
+         : value > (1ULL << (ULLONG_WIDTH - 1ULL)) ? 0ULL
+         :                                          2ULL << (ULLONG_WIDTH - 1ULL - count_leading_zeros_ull(value - 1ULL));
 #endif
     }
 
