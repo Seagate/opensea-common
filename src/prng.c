@@ -59,6 +59,14 @@ uint64_t xorshiftplus64(void)
 
 uint32_t random_Range_32(uint32_t rangeMin, uint32_t rangeMax)
 {
+    // A single-value range must return that value. (Without this, width
+    // == 1 makes `d` wrap to 0 via +1 on the divisor, and the function
+    // would fall through to `return 0`.) Also harmless for rangeMin >
+    // rangeMax by returning rangeMin rather than the old 0.
+    if (rangeMin >= rangeMax)
+    {
+        return rangeMin;
+    }
     // doing this to prevent a possible overflow
     if (rangeMax == UINT32_MAX)
     {
@@ -82,6 +90,14 @@ uint32_t random_Range_32(uint32_t rangeMin, uint32_t rangeMax)
 
 uint64_t random_Range_64(uint64_t rangeMin, uint64_t rangeMax)
 {
+    // A single-value range must return that value. (Without this, width
+    // == 1 makes `d` wrap to 0 via +1 on the divisor, and the function
+    // would fall through to `return 0`.) Also harmless for rangeMin >
+    // rangeMax by returning rangeMin rather than the old 0.
+    if (rangeMin >= rangeMax)
+    {
+        return rangeMin;
+    }
     // doing this to prevent a possible overflow
     if (rangeMax == UINT64_MAX)
     {
