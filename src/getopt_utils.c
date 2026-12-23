@@ -63,18 +63,18 @@
 /* Checking known data model macros first and Windows predefined macros */
 #    if defined(__LP64__) || defined(_LP64) || defined(__ILP64__) || defined(_ILP64)
 typedef unsigned long uintptr_t;
-#        define UINTPTR_MAX FFFFFFFFFFFFFFFFUL;
+#        define UINTPTR_MAX 0xFFFFFFFFFFFFFFFFUL
 #    elif defined(_WIN32)
 #        if defined(_WIN64)
 typedef unsigned long long uintptr_t;
-#            define UINTPTR_MAX FFFFFFFFFFFFFFFFULL;
+#            define UINTPTR_MAX 0xFFFFFFFFFFFFFFFFULL
 #        else
 typedef unsigned long uintptr_t;
-#            define UINTPTR_MAX FFFFFFFFUL;
+#            define UINTPTR_MAX 0xFFFFFFFFUL
 #        endif
 #    elif defined(__ILP32__) || defined(_ILP32) || defined(__LP32__) || defined(_LP32)
 typedef unsigned long uintptr_t;
-#        define UINTPTR_MAX FFFFFFFFUL;
+#        define UINTPTR_MAX 0xFFFFFFFFUL  
 #    else /* done checking macros for various known data models. Fall back to CPU macros */
 #        if defined(_WIN64) || defined(_M_IA64) || defined(_M_ALPHA) || defined(_M_X64) || defined(_M_AMD64) ||        \
             defined(__alpha__) || defined(__amd64__) || defined(__x86_64__) || defined(__aarch64__) ||                 \
@@ -82,11 +82,11 @@ typedef unsigned long uintptr_t;
             defined(__ppc64__) || defined(_ARCH_PPC64) // 64bit
 /* 64bit and Windows already handled, so assuming unsigned long*/
 typedef unsigned long uintptr_t;
-#            define UINTPTR_MAX FFFFFFFFFFFFFFFFUL
+#            define UINTPTR_MAX 0xFFFFFFFFFFFFFFFFUL
 #        else
 /* 32bit, use unsigned long*/
 typedef unsigned long uintptr_t;
-#            define UINTPTR_MAX FFFFFFFFUL;
+#            define UINTPTR_MAX 0xFFFFFFFFUL
 #        endif
 #    endif
 #endif // checking for stdint
