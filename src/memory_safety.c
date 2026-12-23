@@ -35,30 +35,61 @@ RESTORE_WARNING_4255
 #    include <unistd.h>
 #endif
 
+#define DEFAULT_PAGESIZE SIZE_T_C(4096)
+
 M_CONST_FUNC M_NODISCARD size_t get_System_Pagesize(void) M_UNSEQUENCED
 {
+    static size_t cached_pagesize = 0;
+    if (cached_pagesize > 0)
+    {
+        return cached_pagesize;
+    }
 #if defined(UEFI_C_SOURCE)
-    return SIZE_T_C(4096); // This is not the processor page size, just the pagesize
+    cached_pagesize = DEFAULT_PAGESIZE; // This is not the processor page size, just the pagesize
                            // allocated by EDK2. It's in
                            // <MdePkg/Include/Uefi/UedfiBaseType.h
 #elif defined(POSIX_2001)
     // use sysconf: http://man7.org/linux/man-pages/man3/sysconf.3.html
-    return long_to_sizet(sysconf(_SC_PAGESIZE));
+    long pagesize = sysconf(_SC_PAGESIZE);
+    if (pagesize >= 0)
+    {
+        cached_pagesize = long_to_sizet(pagesize);
+    }
+    else
+    {
+        cached_pagesize = DEFAULT_PAGESIZE;
+    }
 #elif defined(_POSIX_VERSION) || defined(BSD4_4) || defined(USING_SUS2)
     // use get page size:
     // http://man7.org/linux/man-pages/man2/getpagesize.2.html note marked
     // legacy in SUSv2, but checking it if posix is missing for some reason
-    return int_to_sizet(getpagesize());
+    int pagesize = getpagesize();
+    if (pagesize > 0)
+    {
+        cached_pagesize = int_to_sizet(pagesize);
+    }
+    else
+    {
+        cached_pagesize = DEFAULT_PAGESIZE;
+    }
 #elif defined(_MSC_VER) || defined(__MINGW32__) || defined(__MINGW64__)
     SYSTEM_INFO winSysInfo;
     M_INITIALIZE_STRUCTURE(&winSysInfo, sizeof(SYSTEM_INFO));
     GetSystemInfo(&winSysInfo);
-    return ulong_to_sizet(winSysInfo.dwPageSize);
+    if (winSysInfo.dwPageSize > 0)
+    {
+        cached_pagesize = ulong_to_sizet(winSysInfo.dwPageSize);
+    }
+    else
+    {
+        cached_pagesize = DEFAULT_PAGESIZE;
+    }
 #else
-    return SIZE_T_C(4096); // most CPUs use a 4KiB page size. We can detect specific
+    cached_pagesize = DEFAULT_PAGESIZE; // most CPUs use a 4KiB page size. We can detect specific
                            // architectures using something different if we need to
                            // here-TJE
 #endif
+    return cached_pagesize;
 }
 
 //! \brief Store the original malloc pointer and compute the aligned pointer
@@ -316,7 +347,7 @@ void* M_NULLABLE realloc_aligned(void* M_NULLABLE alignedPtr, size_t originalSiz
         if (alignedPtr && originalSize > SIZE_T_C(0) && temp)
         {
             M_IGNORE_SAFE_ERRNO_CALL(
-                safe_memcpy(temp, size, alignedPtr, originalSize),
+                safe_memcpy(temp, size, alignedPtr, M_Min(originalSize, size)),
                 "Memory successfully reallocated and copied. This should never fail or be incorrect");
         }
         if (alignedPtr && temp)
@@ -713,7 +744,8 @@ M_NODISCARD M_PARAM_RW(1) M_MALLOC_SIZE(2) void* M_NULLABLE
     }
     else if (*block == M_NULLPTR)
     {
-        return safe_malloc(size);
+        *block = safe_malloc(size);
+        return *block;
     }
     else if (size == SIZE_T_C(0))
     {
