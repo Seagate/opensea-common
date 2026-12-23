@@ -26,6 +26,11 @@
 // tampered environment and insecure
 static bool is_Environment_Variable_List_Tampered(void)
 {
+    // NOTE: one-time static flags are plain bools. No current caller is
+    // threaded, so the benign read race (worst case duplicate work / a torn
+    // bool-width read) is not reachable today.
+    // TODO: revisit if C11 atomics (or threading) ever becomes part of the
+    // supported platform set.
     static bool tampered     = false;
     static bool envEvaluated = false;
 
@@ -88,6 +93,8 @@ extern char** environ;
 
 static bool is_Environment_Variable_List_Tampered(void)
 {
+    // NOTE/TODO: same one-time-static non-atomics note as the Windows
+    // variant above.
     static bool tampered     = false;
     static bool envEvaluated = false;
     if (envEvaluated == false)
@@ -203,6 +210,7 @@ M_NODISCARD M_PARAM_RO(1) M_NULL_TERM_STRING(1) M_PARAM_WO(2) eEnvVarResult
                 {
                     error = ENOMEM;
                 }
+                return ENV_VAR_FAILURE;
             }
         }
 #elif defined(HAVE_SECURE_GETENV) && !defined(DISABLE_SECURE_GETENV)
