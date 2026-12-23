@@ -74,7 +74,7 @@ FUNC_ATTR_PRINTF(2, 3) static M_INLINE void set_Secure_File_error_message(char**
         // creating a new one to prevent a memory leak
         if (*outputError != M_NULLPTR)
         {
-            explicit_zeroes(*outputError, safe_strlen(*outputError));
+            explicit_zeroes(*outputError, safe_strlen(*outputError) + 1);
             safe_free(outputError);
         }
 
@@ -99,7 +99,7 @@ void free_File_Attributes(fileAttributes* M_NULLABLE* M_NULLABLE attributes)
 #if defined(_WIN32)
             if ((*attributes)->winSecurityDescriptor)
             {
-                explicit_zeroes((*attributes)->winSecurityDescriptor, (*attributes)->securityDescriptorStringLength);
+                explicit_zeroes((*attributes)->winSecurityDescriptor, (*attributes)->securityDescriptorStringLength + 1);
                 safe_free_core(C_CAST(void**, &(*attributes)->winSecurityDescriptor));
                 (*attributes)->securityDescriptorStringLength = 0;
             }
@@ -128,7 +128,7 @@ void free_Secure_File_Info(secureFileInfo* M_NULLABLE* M_NULLABLE fileInfo)
             }
             if ((*fileInfo)->errorString != M_NULLPTR)
             {
-                explicit_zeroes(M_CONST_CAST(void*, (*fileInfo)->errorString), safe_strlen((*fileInfo)->errorString));
+                explicit_zeroes(M_CONST_CAST(void*, (*fileInfo)->errorString), safe_strlen((*fileInfo)->errorString) + 1);
                 safe_free_core(M_CONST_CAST(void**, &(*fileInfo)->errorString));
             }
             explicit_zeroes(*fileInfo, sizeof(secureFileInfo));
@@ -790,7 +790,14 @@ secureFileInfo* M_NULLABLE secure_Open_File(const char* M_NONNULL        filenam
         else
         {
             fileInfo->error = M_ACCESS_ENUM(eSecureFileError, SEC_FILE_INSECURE_PATH);
-            printf("Insecure path detected: %s\n", fileInfo->errorString);
+            if (fileInfo->errorString)
+            {
+                printf("Insecure path detected: %s\n", fileInfo->errorString);
+            }
+            else
+            {
+                print_str("Insecure path detected. Reason unknown.\n");
+            }
         }
         if (pathOnly && allocatedLocalPathOnly)
         {
@@ -885,7 +892,7 @@ M_NODISCARD M_PARAM_RW(1) M_PARAM_WO_SIZE(2, 3) M_PARAM_WO(6) eSecureFileError
                                               "Invalid memory buffer pointer provided for reading the file");
                 return fileInfo->error;
             }
-            else if (buffersize < (elementsize * count))
+            else if (elementsize != 0 && count > buffersize / elementsize)
             {
                 set_Secure_File_error_message(M_CONST_CAST(char**, &fileInfo->errorString),
                                               "Buffer is too small to read the file");
@@ -978,7 +985,7 @@ M_NODISCARD M_PARAM_RW(1) M_PARAM_RO_SIZE(2, 3) M_PARAM_WO(6) eSecureFileError
                 set_Secure_File_error_message(M_CONST_CAST(char**, &fileInfo->errorString), "Invalid write buffer");
                 return fileInfo->error;
             }
-            else if (buffersize < (elementsize * count))
+            else if (elementsize != 0 && count > buffersize / elementsize)
             {
                 set_Secure_File_error_message(M_CONST_CAST(char**, &fileInfo->errorString),
                                               "Write buffer too small for number of elements specified.");
@@ -1657,6 +1664,9 @@ eSecureFileError secure_vfprintf_File(secureFileInfo* M_RESTRICT M_NONNULL fileI
             va_list verifyargs;
             va_list vfprintfargs;
             va_copy(verifyargs, args);
+            // verify returns -1 only for genuinely invalid formats; every valid
+            // format (including ones with no % specifiers) returns a positive
+            // value, so > 0 is the correct success test here.
             if (verify_Format_String_And_Args(format, verifyargs) > 0)
             {
                 va_copy(vfprintfargs, args);
