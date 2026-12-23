@@ -207,12 +207,13 @@ int16_t fahrenheit_To_celsius(const int16_t* M_NONNULL fahrenheit)
     int16_t celsius = ((*fahrenheit - CELSIUS_FAHRENHEIT_CONVERSION_CONSTANT) * INT16_C(5)) /
                       INT16_C(9); // NOLINT(bugprone-narrowing-conversions)
     int16_t remainder = ((*fahrenheit - CELSIUS_FAHRENHEIT_CONVERSION_CONSTANT) * INT16_C(5)) % INT16_C(9);
-    // if the remainder is greater than or equal to half of the divisor, round up the result
-    if (remainder >= INT16_C(5) / 2 && celsius >= 0)
+    // if the remainder is greater than or equal to half of the divisor, round up the result.
+    // Half of the divisor (9) is 4.5, so round when |remainder| >= 5.
+    if (remainder >= INT16_C(5) && celsius >= 0)
     {
         celsius += 1;
     }
-    else if (remainder <= INT16_C(-5) / 2 && celsius < 0)
+    else if (remainder <= INT16_C(-5) && celsius < 0)
     {
         celsius -= 1;
     }
