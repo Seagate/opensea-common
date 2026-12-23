@@ -221,6 +221,28 @@ static void* M_NULLABLE safe_lwork(const void* M_NONNULL  key,
         errno = error;
         return M_NULLPTR;
     }
+    else if (*nelp > RSIZE_MAX / width)
+    {
+        // NOTE(fix): catch *nelp * width wrap before it is used to compute the
+        // table end pointer (ep + width * *nelp). Without this, hostilely large
+        // nelp/width wrap the product into a small "end" pointer, making the
+        // search walk off the end of the table (OOB read) or lsearch memcpy past
+        // the region the caller sized for *nelp elements. C11 Annex K (K.3.9.1.4)
+        // specifies ERANGE when *nelp * width exceeds RSIZE_MAX.
+        error = ERANGE;
+        if (addelem == LWORK_MODE_FIND)
+        {
+            invoke_Constraint_Handler("safe_lfind: *nelp * width exceeds RSIZE_MAX",
+                                      set_Env_Info(&envInfo, file, function, expression, line), error);
+        }
+        else
+        {
+            invoke_Constraint_Handler("safe_lsearch: *nelp * width exceeds RSIZE_MAX",
+                                      set_Env_Info(&envInfo, file, function, expression, line), error);
+        }
+        errno = error;
+        return M_NULLPTR;
+    }
     else
     {
         uint8_t* ep   = M_CONST_CAST(uint8_t*, M_REINTERPRET_CAST(const uint8_t*, base));
@@ -455,6 +477,28 @@ static void* M_NULLABLE safe_lwork_context(const void* M_NONNULL  key,
         errno = error;
         return M_NULLPTR;
     }
+    else if (*nelp > RSIZE_MAX / width)
+    {
+        // NOTE(fix): catch *nelp * width wrap before it is used to compute the
+        // table end pointer (ep + width * *nelp). Without this, hostilely large
+        // nelp/width wrap the product into a small "end" pointer, making the
+        // search walk off the end of the table (OOB read) or lsearch memcpy past
+        // the region the caller sized for *nelp elements. C11 Annex K (K.3.9.1.4)
+        // specifies ERANGE when *nelp * width exceeds RSIZE_MAX.
+        error = ERANGE;
+        if (addelem == LWORK_MODE_FIND)
+        {
+            invoke_Constraint_Handler("safe_lfind_context: *nelp * width exceeds RSIZE_MAX",
+                                      set_Env_Info(&envInfo, file, function, expression, line), error);
+        }
+        else
+        {
+            invoke_Constraint_Handler("safe_lsearch_context: *nelp * width exceeds RSIZE_MAX",
+                                      set_Env_Info(&envInfo, file, function, expression, line), error);
+        }
+        errno = error;
+        return M_NULLPTR;
+    }
     else
     {
         uint8_t* ep   = M_CONST_CAST(uint8_t*, M_REINTERPRET_CAST(const uint8_t*, base));
@@ -478,11 +522,21 @@ static void* M_NULLABLE safe_lwork_context(const void* M_NONNULL  key,
          * lsearch() adds the key to the end of the table and increments
          * the number of elements.
          */
-        if (0 != safe_memcpy(endp, width, key, width))
+        errno_t copyerr = safe_memcpy(endp, width, key, width);
+        if (copyerr != 0)
         {
-            errno = error;
-            return (
-                ep); // TODO: consider whether to return null here instead since the element wasn't successfully added
+            if (addelem == LWORK_MODE_FIND)
+            {
+                invoke_Constraint_Handler("safe_lfind_context: memcpy failed",
+                                          set_Env_Info(&envInfo, file, function, expression, line), copyerr);
+            }
+            else
+            {
+                invoke_Constraint_Handler("safe_lsearch_context: memcpy failed",
+                                          set_Env_Info(&envInfo, file, function, expression, line), copyerr);
+            }
+            errno = copyerr;
+            return M_NULLPTR;
         }
         ++*nelp;
 
