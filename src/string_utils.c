@@ -1241,12 +1241,13 @@ CONSTRAINT_NO_DISCARD errno_t safe_strndup_impl(char* M_NONNULL* M_NULLABLE dup,
     }
     else
     {
-        *dup = M_REINTERPRET_CAST(char*, safe_calloc(size + RSIZE_T_C(1), sizeof(char)));
+        rsize_t dupLen = M_Min(size, safe_strlen(src));
+        rsize_t allocLen = dupLen + RSIZE_T_C(1);
+        *dup = M_REINTERPRET_CAST(char*, safe_calloc(allocLen, sizeof(char)));
         if (*dup != M_NULLPTR)
         {
             // NOTE: This should pass without any errors
-            error        = safe_memcpy(*dup, size + RSIZE_T_C(1), src, size);
-            (*dup)[size] = '\0';
+            error        = safe_strncpy_no_overlap(*dup, allocLen, src, dupLen);
         }
         else
         {
