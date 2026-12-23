@@ -467,22 +467,23 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
         {
             ret           = M_ACCESS_ENUM(eReturnValues, FAILURE);
             *inputDataLen = 0;
+            // Since this failed, we need to free anything that may be allocated from safe_getline before returning.
+            // We also need to set the input data length to 0 to indicate no valid input was read.
             safe_free(userInput);
         }
         else
         {
-            if (inputDataLen != M_NULLPTR)
-            {
-                *inputDataLen = inputReadLen;
-            }
             // remove newline from the end...convert to a null.
             if ((*userInput)[inputReadLen - 1] == '\n')
             {
                 (*userInput)[inputReadLen - 1] = '\0';
-                if (inputDataLen != M_NULLPTR)
-                {
-                    *inputDataLen -= 1;
-                }
+            }
+            if (inputDataLen != M_NULLPTR)
+            {
+                // NOTE(fix): report the final character count excluding the NUL, matching the
+                // non-Windows paths. The safe_getline read count includes the trailing '\n'
+                // (or, on EOF, no newline), so it must not be returned directly.
+                *inputDataLen = safe_strlen(*userInput);
             }
         }
     }
@@ -559,18 +560,20 @@ static eKnownTERM get_Term_From_Env_TERM(bool* M_NONNULL haveCompleteMatch)
         else if (strcasecmp(termEnv, "xterm") == 0)
         {
             terminalType = TERM_XTERM;
+            *haveCompleteMatch = false;
         }
         else if (strcasecmp(termEnv, "linux") == 0)
         {
             // alpine linux does not set COLORTERM or anything else, so this
             // would be complete there, but let the other checks run too linux
-            // kernel 3.16 and earlier do not support "truecolor" and will be
-            // more limited, but this may be ok since we are not using rgb
-            // format. Only 16 different colors-TJE
             OSVersionNumber linVer;
             M_INITIALIZE_STRUCTURE(&linVer, sizeof(OSVersionNumber));
             if (SUCCESS == get_Operating_System_Version_And_Name(&linVer, M_NULLPTR))
             {
+                // kernel 3.16 and earlier do not support "truecolor" and will be
+                // more limited, but this may be ok since we are not using rgb
+                // format. Only 16 different colors.
+                // Check for any version of the kernel later than 3.16.x
                 if (linVer.versionType.linuxVersion.majorVersion >= 4 ||
                     (linVer.versionType.linuxVersion.majorVersion >= 3 &&
                      linVer.versionType.linuxVersion.minorVersion > 16))
@@ -589,16 +592,19 @@ static eKnownTERM get_Term_From_Env_TERM(bool* M_NONNULL haveCompleteMatch)
             {
                 // assuming this as it seems to still support 16 colors, enough
                 // for us today
-                terminalType = TERM_LINUX_COLOR;
+                terminalType       = TERM_LINUX_COLOR;
+                *haveCompleteMatch = false;
             }
         }
         else if (strstr(termEnv, "256color"))
         {
-            terminalType = TERM_GENERIC_256COLOR;
+            terminalType       = TERM_GENERIC_256COLOR;
+            *haveCompleteMatch = false;
         }
         else if (strstr(termEnv, "color"))
         {
-            terminalType = TERM_GENERIC_COLOR;
+            terminalType       = TERM_GENERIC_COLOR;
+            *haveCompleteMatch = false;
         }
     }
     safe_free(&termEnv);
@@ -606,9 +612,9 @@ static eKnownTERM get_Term_From_Env_TERM(bool* M_NONNULL haveCompleteMatch)
 }
 
 M_PARAM_WO(1)
-static eKnownTERM get_Term_From_Env_COLORTERM(bool* M_NONNULL haveCompleteMatch)
+static eKnownTERM get_Term_From_Env_COLORTERM(bool* M_NONNULL haveCompleteMatch, eKnownTERM terminalTypeSoFar)
 {
-    eKnownTERM terminalType = TERM_UNKNOWN;
+    eKnownTERM terminalType = terminalTypeSoFar;
     char*      termEnv      = M_NULLPTR;
     if (get_Environment_Variable("COLORTERM", &termEnv) == ENV_VAR_SUCCESS && termEnv != M_NULLPTR)
     {
@@ -638,7 +644,8 @@ static eKnownTERM get_Term_From_Env_COLORTERM(bool* M_NONNULL haveCompleteMatch)
              // "COLORTERM" is set, assume it has some color output
              // support
         {
-            terminalType = TERM_GENERIC_COLOR;
+            terminalType       = TERM_GENERIC_COLOR;
+            *haveCompleteMatch = false;
         }
     }
     safe_free(&termEnv);
@@ -659,7 +666,7 @@ static eKnownTERM get_Terminal_Type(void)
     terminalType                 = get_Term_From_Env_TERM(&haveCompleteMatch);
     if (terminalType == TERM_UNKNOWN || !haveCompleteMatch)
     {
-        terminalType = get_Term_From_Env_COLORTERM(&haveCompleteMatch);
+        terminalType = get_Term_From_Env_COLORTERM(&haveCompleteMatch, terminalType);
     }
     if (!haveCompleteMatch)
     {
@@ -1147,11 +1154,13 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
         if ((*userInput)[inputReadLen - 1] == '\n')
         {
             (*userInput)[inputReadLen - 1] = '\0';
-            inputReadLen -= 1;
         }
         if (inputDataLen != M_NULLPTR)
         {
-            *inputDataLen = inputReadLen;
+            // NOTE(fix): report the final character count excluding the NUL, matching the
+            // other paths. The safe_getline read count includes the trailing '\n' on the
+            // newline case (and has no '\n' on EOF), so subtracting a fixed 1 is not correct.
+            *inputDataLen = safe_strlen(*userInput);
         }
     }
     // restore echo/default flags
@@ -1176,6 +1185,11 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
         if (!readpassphrase(prompt, *userInput, *inputDataLen, 0))
         {
             ret = FAILURE;
+            safe_free(userInput);
+        }
+        else
+        {
+            *inputDataLen = safe_strlen(*userInput);
         }
     }
     else
@@ -1193,8 +1207,8 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
     }
     else
     {
-        *inputDataLen = safe_strlen(*userInput) + 1; // add one since this adds to the buffer size and that is what
-                                                     // we are returning in all other cases-TJE
+        *inputDataLen = safe_strlen(*userInput); // add one since this adds to the buffer size and that is what
+                                                 // we are returning in all other cases-TJE
     }
 #    elif defined(__sun) && defined(__SunOS_5_6)
     // use getpassphrase since it can return longer passwords than getpass
@@ -1212,8 +1226,7 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
         else
         {
             *inputDataLen =
-                safe_strlen(*userInput) + SIZE_T_C(1); // add one since this adds to the buffer size and that is
-                                                       // what we are returning in all other cases-TJE
+                safe_strlen(*userInput);
         }
     }
     else
@@ -1237,8 +1250,8 @@ eReturnValues get_Secure_User_Input(const char* M_NONNULL       prompt,
         }
         else
         {
-            *inputDataLen = safe_strlen(*userInput) + 1; // add one since this adds to the buffer size and that is
-                                                         // what we are returning in all other cases-TJE
+            *inputDataLen = safe_strlen(*userInput); // add one since this adds to the buffer size and that is
+                                                     // what we are returning in all other cases-TJE
         }
     }
     else
@@ -1454,6 +1467,11 @@ static M_INLINE eintergetInputStrType get_Input_Str_Type(const char* M_NONNULL s
     {
         const char* temp    = str;
         size_t      templen = safe_strlen(str);
+        if (templen == 0)
+        {
+            // Empty string is invalid input
+            return INT_INPUT_INVALID;
+        }
         // check for 0x at the beginning for hex.
         if (strstr(str, "0x") == str || strstr(str, "0X") == str)
         {
