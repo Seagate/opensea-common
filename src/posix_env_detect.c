@@ -240,8 +240,8 @@ static bool get_Linux_Info_From_Distribution_Specific_Files(char* M_NONNULL oper
         // them. We'll check for the most common ways of specifying the file to
         // keep this simpler. NOTE: This may also work on some other unix
         // systems, so we may want to try it on those as well.
-        struct dirent** osrelease; // most use a file named *-release
-        struct dirent** osversion; // some use a file named *_version
+        struct dirent** osrelease = M_NULLPTR; // most use a file named *-release
+        struct dirent** osversion = M_NULLPTR; // some use a file named *_version
         int             releaseFileCount = scandir("/etc", &osrelease, release_file_filter, alphasort);
         int             versionFileCount = scandir("/etc", &osversion, version_file_filter, alphasort);
         int             lsbReleaseOffset = -1; //-1 is invalid.
@@ -667,9 +667,20 @@ static eReturnValues get_SunOS_Ver_And_Name(ptrOSVersionNumber M_NONNULL version
     // set OS name as Solaris "unixUname.version" for the OS Name
     if (operatingSystemName != M_NULLPTR)
     {
-        if (0 > snprintf_err_handle(&operatingSystemName[0], OS_NAME_SIZE, "Solaris %s", unixUname->version))
+        if (ret != FAILURE)
         {
-            perror("Error copying Solaris version string");
+            if (0 > snprintf_err_handle(&operatingSystemName[0], OS_NAME_SIZE, "Solaris %s", unixUname->version))
+            {
+                perror("Error copying Solaris version string");
+            }
+
+        }
+        else
+        {
+            if (0 != safe_strcpy(&operatingSystemName[0], OS_NAME_SIZE, "Unknown Solaris OS Version"))
+            {
+                perror("Error copying Unknown Solaris OS Version string");
+            }
         }
     }
     // The Solaris Version/name is stored in version
@@ -766,7 +777,7 @@ static eReturnValues get_AIX_Ver_And_Name(ptrOSVersionNumber M_NONNULL versionNu
     {
         versionNumber->versionType.aixVersion.majorVersion = M_STATIC_CAST(uint16_t, temp);
     }
-    if (0 == safe_strtoul(&temp, unixUname->version, M_NULLPTR, BASE_10_DECIMAL))
+    if (0 == safe_strtoul(&temp, unixUname->release, M_NULLPTR, BASE_10_DECIMAL))
     {
         versionNumber->versionType.aixVersion.minorVersion = M_STATIC_CAST(uint16_t, temp);
     }
