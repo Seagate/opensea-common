@@ -41,6 +41,13 @@ RESTORE_WARNING_4255
 //       Using RtlGetVersion from ntdll.dll instead
 typedef NTSTATUS(WINAPI* RtlGetVersionPtr)(POSVERSIONINFOEXW);
 
+// forward declaration; the static definition is below so the
+// is_Windows_Vista/7/8_Or_Higher helpers above it can use it
+static M_INLINE bool windows_Version_GT_Check(WindowsVersionNumber winver,
+                                              uint32_t             major,
+                                              uint32_t             minor,
+                                              uint32_t             buildnumber);
+
 M_PARAM_WO(1) eReturnValues read_Win_Version(ptrOSVersionNumber M_NONNULL versionNumber)
 {
     eReturnValues ret                  = M_ACCESS_ENUM(eReturnValues, SUCCESS);
@@ -55,12 +62,12 @@ M_PARAM_WO(1) eReturnValues read_Win_Version(ptrOSVersionNumber M_NONNULL versio
     {
         static CONST TCHAR ntdll[]       = TEXT("\\ntdll.dll");
         TCHAR*             systemPathBuf = M_REINTERPRET_CAST(TCHAR*, safe_calloc(OPENSEA_PATH_MAX, sizeof(TCHAR)));
-        CONST TCHAR*       systemPath    = &systemPathBuf[0];
 
-        if (systemPath == M_NULLPTR)
+        if (systemPathBuf == M_NULLPTR)
         {
             return M_ACCESS_ENUM(eReturnValues, MEMORY_FAILURE);
         }
+        CONST TCHAR*       systemPath    = &systemPathBuf[0];
 
         UINT directoryStringLength = GetSystemDirectory(systemPathBuf, OPENSEA_PATH_MAX);
         if (directoryStringLength > OPENSEA_PATH_MAX || directoryStringLength == 0 ||
@@ -76,6 +83,8 @@ M_PARAM_WO(1) eReturnValues read_Win_Version(ptrOSVersionNumber M_NONNULL versio
         // whether UNICODE is set or not - TJE
         if (S_OK != StringCchCat(systemPathBuf, OPENSEA_PATH_MAX, ntdll))
         {
+            safe_free_tchar(&systemPathBuf);
+            systemPath = M_NULLPTR;
             return M_ACCESS_ENUM(eReturnValues, FAILURE);
         }
 
@@ -130,17 +139,10 @@ M_PARAM_WO(1) eReturnValues read_Win_Version(ptrOSVersionNumber M_NONNULL versio
 bool is_Windows_Vista_Or_Higher(void)
 {
     bool            isWindowsVistaOrHigher = false;
-    OSVERSIONINFOEX windowsVersionInfo;
-    DWORDLONG       conditionMask = 0;
-    M_INITIALIZE_STRUCTURE(&windowsVersionInfo, sizeof(OSVERSIONINFOEX));
-    conditionMask = 0;
-    // Now get the actual version of the OS...start at windows vista and work
-    // forward from there.
-    windowsVersionInfo.dwMajorVersion = DWORD_C(6);
-    windowsVersionInfo.dwMinorVersion = DWORD_C(0);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MAJORVERSION, VER_GREATER_EQUAL);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MINORVERSION, VER_GREATER_EQUAL);
-    if (VerifyVersionInfo(&windowsVersionInfo, VER_MAJORVERSION | VER_MINORVERSION, conditionMask))
+    OSVersionNumber windowsVersion;
+    M_INITIALIZE_STRUCTURE(&windowsVersion, sizeof(OSVersionNumber));
+    read_Win_Version(&windowsVersion);
+    if (windows_Version_GT_Check(windowsVersion.versionType.windowsVersion, 6, 0, 0))
     {
         isWindowsVistaOrHigher = true;
     }
@@ -150,17 +152,10 @@ bool is_Windows_Vista_Or_Higher(void)
 bool is_Windows_7_Or_Higher(void)
 {
     bool            isWindows7OrHigher = false;
-    OSVERSIONINFOEX windowsVersionInfo;
-    DWORDLONG       conditionMask = 0;
-    M_INITIALIZE_STRUCTURE(&windowsVersionInfo, sizeof(OSVERSIONINFOEX));
-    conditionMask = 0;
-    // Now get the actual version of the OS...start at windows vista and work
-    // forward from there.
-    windowsVersionInfo.dwMajorVersion = DWORD_C(6);
-    windowsVersionInfo.dwMinorVersion = DWORD_C(1);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MAJORVERSION, VER_GREATER_EQUAL);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MINORVERSION, VER_GREATER_EQUAL);
-    if (VerifyVersionInfo(&windowsVersionInfo, VER_MAJORVERSION | VER_MINORVERSION, conditionMask))
+    OSVersionNumber windowsVersion;
+    M_INITIALIZE_STRUCTURE(&windowsVersion, sizeof(OSVersionNumber));
+    read_Win_Version(&windowsVersion);
+    if (windows_Version_GT_Check(windowsVersion.versionType.windowsVersion, 6, 1, 0))
     {
         isWindows7OrHigher = true;
     }
@@ -170,17 +165,10 @@ bool is_Windows_7_Or_Higher(void)
 bool is_Windows_8_Or_Higher(void)
 {
     bool            isWindows8OrHigher = false;
-    OSVERSIONINFOEX windowsVersionInfo;
-    DWORDLONG       conditionMask = 0;
-    M_INITIALIZE_STRUCTURE(&windowsVersionInfo, sizeof(OSVERSIONINFOEX));
-    conditionMask = 0;
-    // Now get the actual version of the OS...start at windows vista and work
-    // forward from there.
-    windowsVersionInfo.dwMajorVersion = DWORD_C(6);
-    windowsVersionInfo.dwMinorVersion = DWORD_C(2);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MAJORVERSION, VER_GREATER_EQUAL);
-    conditionMask                     = VerSetConditionMask(conditionMask, VER_MINORVERSION, VER_GREATER_EQUAL);
-    if (VerifyVersionInfo(&windowsVersionInfo, VER_MAJORVERSION | VER_MINORVERSION, conditionMask))
+    OSVersionNumber windowsVersion;
+    M_INITIALIZE_STRUCTURE(&windowsVersion, sizeof(OSVersionNumber));
+    read_Win_Version(&windowsVersion);
+    if (windows_Version_GT_Check(windowsVersion.versionType.windowsVersion, 6, 2, 0))
     {
         isWindows8OrHigher = true;
     }
