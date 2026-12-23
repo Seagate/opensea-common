@@ -43,7 +43,7 @@ M_NODISCARD bool get_Bytes_To_64(const uint8_t* M_NONNULL dataPtrBeginning,
                                  size_t                   lsb,
                                  uint64_t* M_NONNULL      out)
 {
-    if (dataPtrBeginning == M_NULLPTR || out == M_NULLPTR || msb > fullDataLen || lsb > fullDataLen ||
+    if (dataPtrBeginning == M_NULLPTR || out == M_NULLPTR || msb >= fullDataLen || lsb >= fullDataLen ||
         get_Bytes_Abs_Range(msb, lsb) > sizeof(uint64_t))
     {
         return false;
