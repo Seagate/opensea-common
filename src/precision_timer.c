@@ -101,22 +101,32 @@ M_PARAM_WO(1) void start_Timer(seatimer_t* M_NONNULL timer)
 {
     if (timer != M_NULLPTR)
     {
-        struct timespec startTimespec;
-        int             ret = 0;
-        M_INITIALIZE_STRUCTURE(&startTimespec, sizeof(struct timespec));
+        int ret = 0;
 #    if !defined(UEFI_C_SOURCE) && defined(POSIX_1993) && defined(_POSIX_TIMERS) && defined _POSIX_MONOTONIC_CLOCK
+        struct timespec startTimespec;
+        M_INITIALIZE_STRUCTURE(&startTimespec, sizeof(struct timespec));
         ret = clock_gettime(CLOCK_MONOTONIC, &startTimespec);
-#    else // this function is older and more likely available if we don't have
-          // the support we need/want
-        ret = gettimeofday(&startTimespec, M_NULLPTR);
-#    endif
         if (0 == ret) // hopefully this always works...-TJE
         {
             //        printf("Start Time:  %lu\n", startTimespec.tv_nsec);
             timer->timerStart = (C_CAST(uint64_t, startTimespec.tv_sec) * UINT64_C(1000000000)) +
                                 C_CAST(uint64_t, startTimespec.tv_nsec);
         }
-        //    else
+#    else // this function is older and more likely available if we don't have
+          // the support we need/want
+        struct timeval startTimeval;
+        M_INITIALIZE_STRUCTURE(&startTimeval, sizeof(struct timeval));
+        ret = gettimeofday(&startTimeval, M_NULLPTR);
+        if (0 == ret) // hopefully this always works...-TJE
+        {
+            // gettimeofday's sub-second field is in microseconds; scale to
+            // nanoseconds before combining (timespec arithmetic below assumes
+            // both fields are seconds + nanoseconds).
+            timer->timerStart = (C_CAST(uint64_t, startTimeval.tv_sec) * UINT64_C(1000000000)) +
+                                (C_CAST(uint64_t, startTimeval.tv_usec) * UINT64_C(1000));
+        }
+#    endif
+        //    if (0 != ret)
         //    {
         //       printf("Bad start_timer Ret:  %d\n",ret);
         //    }
@@ -127,22 +137,32 @@ M_PARAM_WO(1) void stop_Timer(seatimer_t* M_NONNULL timer)
 {
     if (timer != M_NULLPTR)
     {
-        struct timespec stopTimespec;
-        int             ret = 0;
-        M_INITIALIZE_STRUCTURE(&stopTimespec, sizeof(struct timespec));
+        int ret = 0;
 #    if !defined(UEFI_C_SOURCE) && defined(POSIX_1993) && defined(_POSIX_TIMERS) && defined _POSIX_MONOTONIC_CLOCK
+        struct timespec stopTimespec;
+        M_INITIALIZE_STRUCTURE(&stopTimespec, sizeof(struct timespec));
         ret = clock_gettime(CLOCK_MONOTONIC, &stopTimespec);
-#    else // this function is older and more likely available if we don't have
-          // the support we need/want
-        ret = gettimeofday(&stopTimespec, M_NULLPTR);
-#    endif
         if (0 == ret) // hopefully this always works...-TJE
         {
             //        printf("Stop Time:  %lu\n", stopTimespec.tv_nsec);
             timer->timerStop =
                 (C_CAST(uint64_t, stopTimespec.tv_sec) * UINT64_C(1000000000)) + C_CAST(uint64_t, stopTimespec.tv_nsec);
         }
-        //    else
+#    else // this function is older and more likely available if we don't have
+          // the support we need/want
+        struct timeval stopTimeval;
+        M_INITIALIZE_STRUCTURE(&stopTimeval, sizeof(struct timeval));
+        ret = gettimeofday(&stopTimeval, M_NULLPTR);
+        if (0 == ret) // hopefully this always works...-TJE
+        {
+            // gettimeofday's sub-second field is in microseconds; scale to
+            // nanoseconds before combining (timespec arithmetic below assumes
+            // both fields are seconds + nanoseconds).
+            timer->timerStop = (C_CAST(uint64_t, stopTimeval.tv_sec) * UINT64_C(1000000000)) +
+                               (C_CAST(uint64_t, stopTimeval.tv_usec) * UINT64_C(1000));
+        }
+#    endif
+        //    if (0 != ret)
         //    {
         //       printf("Bad stop_timer Ret:  %d\n",ret);
         //    }
