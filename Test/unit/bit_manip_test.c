@@ -448,8 +448,26 @@ static void test_words_To_Uint32(void)
 
 static void test_M_WordsTo4ByteValue(void)
 {
+    // Regression guard: the macro must wrap words_To_Uint32 with the SAME parameter order as
+    // the build's selected contract. A historical implementation reversed the order (arg1 as
+    // the LOW word), so both directions are compared against the function and the exact
+    // composite value is asserted. Re-introducing the reversal in either branch fails here.
+#if defined(NEED_LEGACY_WORD_ORDER_IN_WORDS_TO_4_BYTE)
+    TEST_ASSERT_EQ(M_WordsTo4ByteValue(HIGHER2BYTE, LOWER2BYTE),
+                   words_To_Uint32((LOWER2BYTE), (HIGHER2BYTE)),
+                   "legacy M_WordsTo4ByteValue wraps words_To_Uint32 in the original reversed order");
     TEST_ASSERT_EQ(M_WordsTo4ByteValue(HIGHER2BYTE, LOWER2BYTE), 0xCDEF1234,
-                   "Combines 2 words to form uint32_t 0xCDEF1234 using M_WordsTo4ByteValue");
+                   "legacy M_WordsTo4ByteValue produces the original reversed value 0xCDEF1234");
+#else
+    TEST_ASSERT_EQ(M_WordsTo4ByteValue(HIGHER2BYTE, LOWER2BYTE),
+                   words_To_Uint32((HIGHER2BYTE), (LOWER2BYTE)),
+                   "M_WordsTo4ByteValue must call words_To_Uint32 with identical parameter order");
+    TEST_ASSERT_EQ(M_WordsTo4ByteValue(LOWER2BYTE, HIGHER2BYTE),
+                   words_To_Uint32((LOWER2BYTE), (HIGHER2BYTE)),
+                   "M_WordsTo4ByteValue must call words_To_Uint32 with identical parameter order (args swapped)");
+    TEST_ASSERT_EQ(M_WordsTo4ByteValue(HIGHER2BYTE, LOWER2BYTE), 0x1234CDEF,
+                   "Combines 2 words to form uint32_t 0x1234CDEF using M_WordsTo4ByteValue");
+#endif
 }
 
 static void test_words_To_Uint64(void)

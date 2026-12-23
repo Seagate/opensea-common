@@ -738,6 +738,14 @@ static void test_verify_Format_String_And_Args(void)
     int result = test_verify_Format_String_And_Args_wrapper(formatString, "world");
     TEST_ASSERT(result != -1, "Format string and arguments are valid");
 
+    // A valid format with no specifiers must also succeed. Success is
+    // guaranteed to be non-zero (specifier count + 1), so `> 0` is a valid
+    // success test — this is the regression that broke secure_vfprintf_File
+    // for specifier-free formats before the verifier started counting.
+    int resultSpecFree = test_verify_Format_String_And_Args_wrapper("Hello, world! status line\n");
+    TEST_ASSERT(resultSpecFree > 0, "Specifier-free format string is valid and returns non-zero");
+    TEST_ASSERT(resultSpecFree == 1, "Specifier-free format reports zero specifiers");
+
     int result2 = test_verify_Format_String_And_Args_wrapper("Hello %s", NULL);
     TEST_ASSERT(result2 == -1, "Returns -1 for invalid argument");
 }

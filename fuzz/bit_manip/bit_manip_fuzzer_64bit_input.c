@@ -300,11 +300,41 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     // Fuzzing bit_ceil_ul
     uint64_t bit_ceil_ul_result = bit_ceil_ul(value);
-    if (bit_ceil_ul_result != (value <= 1UL ? 1UL : 2UL << (ULONG_WIDTH - 1UL - count_leading_zeros_ul(value - 1UL)))) __builtin_trap();
+    uint64_t expected_bit_ceil_ul_result;
+
+    if (value <= 1UL) {
+        expected_bit_ceil_ul_result = 1UL;
+    } else if (value > (1UL << (ULONG_WIDTH - 1UL))) {
+        // NOTE: C23 stdbit.h `stdc_bit_ceil` semantics: 0 when no power of two of
+        // this width fits. The old single expression here was UB for these
+        // inputs (left shift overflows the unsigned long operand).
+        expected_bit_ceil_ul_result = 0UL;
+    } else {
+        expected_bit_ceil_ul_result = 2UL << (ULONG_WIDTH - 1UL - count_leading_zeros_ul(value - 1UL));
+    }
+
+    if (bit_ceil_ul_result != expected_bit_ceil_ul_result) {
+        __builtin_trap();
+    }
 
     // Fuzzing bit_ceil_ull
     uint64_t bit_ceil_ull_result = bit_ceil_ull(value);
-    if (bit_ceil_ull_result != (value <= 1ULL ? 1ULL : 2ULL << (ULLONG_WIDTH - 1ULL - count_leading_zeros_ull(value - 1ULL)))) __builtin_trap();
+    uint64_t expected_bit_ceil_ull_result;
+
+    if (value <= 1ULL) {
+        expected_bit_ceil_ull_result = 1ULL;
+    } else if (value > (1ULL << (ULLONG_WIDTH - 1ULL))) {
+        // NOTE: C23 stdbit.h `stdc_bit_ceil` semantics: 0 when no power of two of
+        // this width fits. The old single expression here was UB for these
+        // inputs (left shift overflows the unsigned long long operand).
+        expected_bit_ceil_ull_result = 0ULL;
+    } else {
+        expected_bit_ceil_ull_result = 2ULL << (ULLONG_WIDTH - 1ULL - count_leading_zeros_ull(value - 1ULL));
+    }
+
+    if (bit_ceil_ull_result != expected_bit_ceil_ull_result) {
+        __builtin_trap();
+    }
 
     // Fuzzing rotate_left_ul
     uint64_t rotate_left_ul_result = rotate_left_ul(value, 3);

@@ -207,7 +207,24 @@ static void test_fahrenheit_To_celsius(void) {
 
     fahrenheit = 40;
     celsius = fahrenheit_To_celsius(&fahrenheit);
-    TEST_ASSERT(celsius == 5, "Expected 40°F to be 5°C");
+    TEST_ASSERT(celsius == 4, "Expected 40°F to be 4°C (4.44, rounds down)");
+
+    // Rounding threshold regression (divisor 9 -> round at |remainder| >= 5, not 2-4):
+    fahrenheit = 118;
+    celsius = fahrenheit_To_celsius(&fahrenheit);
+    TEST_ASSERT(celsius == 48, "Expected 118°F to be 48°C (47.78, rounds up)");
+
+    fahrenheit = 47;
+    celsius = fahrenheit_To_celsius(&fahrenheit);
+    TEST_ASSERT(celsius == 8, "Expected 47°F to be 8°C (8.33, rounds down)");
+
+    fahrenheit = -1;
+    celsius = fahrenheit_To_celsius(&fahrenheit);
+    TEST_ASSERT(celsius == -18, "Expected -1°F to be -18°C (-18.33, rounds toward zero)");
+
+    fahrenheit = -45;
+    celsius = fahrenheit_To_celsius(&fahrenheit);
+    TEST_ASSERT(celsius == -43, "Expected -45°F to be -43°C (-42.78, rounds away from zero)");
 
     fahrenheit = -459;
     celsius = fahrenheit_To_celsius(&fahrenheit);

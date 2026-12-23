@@ -190,7 +190,22 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     // Fuzzing bit_ceil_ui
     uint32_t bit_ceil_ui_result = bit_ceil_ui(val1);
-    if (bit_ceil_ui_result != (val1 <= 1U ? 1U : 2U << (UINT_WIDTH - 1U - count_leading_zeros_ui(val1 - 1U)))) __builtin_trap();
+    uint32_t expected_bit_ceil_ui_result;
+
+    if (val1 <= 1U) {
+        expected_bit_ceil_ui_result = 1U;
+    } else if (val1 > (1U << (UINT_WIDTH - 1U))) {
+        // NOTE: C23 stdbit.h `stdc_bit_ceil` semantics: 0 when no power of two of
+        // this width fits. The old single expression here was UB for these
+        // inputs (left shift overflows the unsigned int operand).
+        expected_bit_ceil_ui_result = 0U;
+    } else {
+        expected_bit_ceil_ui_result = 2U << (UINT_WIDTH - 1U - count_leading_zeros_ui(val1 - 1U));
+    }
+
+    if (bit_ceil_ui_result != expected_bit_ceil_ui_result) {
+        __builtin_trap();
+    }
 
 
     // Fuzzing rotate_left_ui
