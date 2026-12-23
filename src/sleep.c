@@ -139,8 +139,12 @@ errno_t sleepus(uint32_t microseconds)
     //           NOTE: There are differences on how some implementations modify the timeval. DO NOT ASSUME THIS IS
     //                 expected behavior! That only happens on certain systems to restart the timer.
     //       usleep may also be available, but it is obsolete in POSIX2008. It is likely a wrapper to this call.
-    if (ENOSYS == sleepns(M_STATIC_CAST(uint64_t, microseconds) * UINT64_C(1000)))
+    //       Note: only ENOSYS means "not available, fall back below". Any other
+    //             sleepns failure is propagated — sleeping was not performed.
+    error = sleepns(M_STATIC_CAST(uint64_t, microseconds) * UINT64_C(1000));
+    if (ENOSYS == error)
     {
+        error = 0;
         struct timeval tv;
 #if defined(SYSTEM_WINDOWS)
         int res = -1;
@@ -183,7 +187,17 @@ errno_t sleepms(uint32_t milliseconds)
 #if defined(_WIN32) && !defined(UEFI_C_SOURCE)
     Sleep(milliseconds);
 #else
-    error = sleepus(milliseconds * UINT32_C(1000));
+    // Sleepus takes uint32_t microseconds: guard the *1000 product the same
+    // way sleepsec does, or it overflows for delays >= 71 min 35 s and wraps
+    // to a short (successful) sleep.
+    if (milliseconds > (UINT32_MAX / UINT32_C(1000)))
+    {
+        error = EOVERFLOW;
+    }
+    else
+    {
+        error = sleepus(milliseconds * UINT32_C(1000));
+    }
 #endif
     return error;
 }
@@ -195,7 +209,10 @@ errno_t sleepms(uint32_t milliseconds)
 errno_t sleepsec(uint32_t seconds)
 {
     errno_t error = 0;
-    if (seconds > (UINT32_MAX / UINT32_C(1000)))
+    // sleepms converts to microseconds (uint32_t), so the binding limit is
+    // 4294 s (4294.967295 s max) — guarding the 33-bit product instead still
+    // let seconds >= 4295 wrap to a short successful sleep.
+    if (seconds > (UINT32_MAX / UINT32_C(1000000)))
     {
         error = EOVERFLOW;
     }
