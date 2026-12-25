@@ -23,7 +23,7 @@ extern "C"
     //! \fn eReturnValues fill_Random_Pattern_In_Buffer(uint8_t* ptrData, uint32_t dataLength)
     //! \brief Fills user provided buffer with random data
     //! \param[out] ptrData pointer to the databuffer to fill with random data
-    //! \param[in] dataLength size of buffer pointer to by \a ptrData
+    //! \param[in] dataLength size of buffer pointed to by \a ptrData
     //! \return SUCCESS is successful. BAD_PARAMETER is invalid parameter value.
     M_PARAM_WO_SIZE(1, 2)
     eReturnValues fill_Random_Pattern_In_Buffer(uint8_t* M_NONNULL ptrData, uint32_t dataLength)
@@ -37,7 +37,7 @@ extern "C"
     //! to the entire buffer
     //! \param[in] hexPattern pattern to write to \a ptrData
     //! \param[out] ptrData pointer to the databuffer to fill
-    //! \param[in] dataLength size of buffer pointer to by \a ptrData
+    //! \param[in] dataLength size of buffer pointed to by \a ptrData
     //! \return SUCCESS is successful. BAD_PARAMETER is invalid parameter value.
     M_PARAM_WO_SIZE(2, 3)
     eReturnValues fill_Hex_Pattern_In_Buffer(uint32_t hexPattern, uint8_t* M_NONNULL ptrData, uint32_t dataLength)
@@ -51,7 +51,7 @@ extern "C"
     //! \brief Fills user provided buffer with an incrementing pattern from a given start point
     //! \param[in] incrementStartValue starting value to use for incrementing pattern
     //! \param[out] ptrData pointer to the databuffer to fill
-    //! \param[in] dataLength size of buffer pointer to by \a ptrData
+    //! \param[in] dataLength size of buffer pointed to by \a ptrData
     //! \return SUCCESS is successful.
     //! BAD_PARAMETER is invalid parameter value.
     M_PARAM_WO_SIZE(2, 3)
@@ -69,7 +69,7 @@ extern "C"
     //! \param[in] asciiPattern ASCII pattern to use when filling buffer
     //! \param[in] patternLength length of ASCII string to use. Allows for truncating input string if desired
     //! \param[out] ptrData pointer to the databuffer to fill
-    //! \param[in] dataLength size of buffer pointer to by \a ptrData
+    //! \param[in] dataLength size of buffer pointed to by \a ptrData
     //! \return SUCCESS is successful. BAD_PARAMETER is invalid parameter value.
     M_PARAM_RO_SIZE(1, 2)
     M_PARAM_WO_SIZE(3, 4)
