@@ -131,7 +131,7 @@ extern "C"
     //! \fn eConstraintHandler set_Constraint_Handler(eConstraintHandler handler)
     //! \brief Function to set the constraint handler to use during execution.
     //!
-    //! Use this function to install a different contraint handler or restore a previous one.
+    //! Use this function to install a different constraint handler or restore a previous one.
     //! It will return the currently installed handler and install the new one requested.
     //! Save the output to allow restoring to the previous handler as needed.
     //! \param[in] handler enum value from eConstraintHandler to install
